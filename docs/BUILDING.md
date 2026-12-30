@@ -40,7 +40,7 @@ The Gradle task `compileTinyAsr` (invoked before `preBuild`) sparse-checks out t
 
 ## Runtime Models
 
-- **Bundled:** `app/src/main/assets/models/silero_vad.onnx` and `tinypar.tpar` (~2.6 MB, Apache-2.0). They are unpacked to private storage on first import and verified against pinned SHA-256 values in `Models.kt` (`ManifestPrivacyTest` also checks the bundled assets).
+- **Bundled:** `app/src/main/assets/models/silero_vad.onnx`, `tinypar.tpar` and `tinylid.bin` (~7 MB, Apache-2.0). They are unpacked to private storage on demand and verified against pinned SHA-256 values in `Models.kt` (`ManifestPrivacyTest` also checks the bundled assets). TinyLID (4.4 MB) powers automatic language detection; `tinylid_set_vad` returns 0 on success.
 - **Language packs (`.tzf.gz`):** never bundled. The user opens the pinned Hugging Face URL for the selected language in a browser, downloads the pack, and imports it through the system file picker. `Models.kt` verifies exact size and SHA-256 before decompressing.
 
 ## Verification & Tests
@@ -51,7 +51,7 @@ The Gradle task `compileTinyAsr` (invoked before `preBuild`) sparse-checks out t
 ./gradlew :app:testDebugUnitTest :app:lintDebug
 ```
 
-Covers editor eligibility, single-use sessions, gesture state machine, edge snapping & free placement, Unicode & paragraph replacement, live partial previews, spoken commands and replacement rules, shake detection, language catalog integrity, bundled asset hashes, model checksum verification, and a manifest privacy test that fails if `INTERNET` is ever declared.
+Covers editor eligibility, single-use sessions, gesture state machine, edge snapping & free placement, Unicode & paragraph replacement, live partial previews, end-of-turn event handling, smart spacing, terminal-mode cleanup, spoken commands and replacement rules, shake detection, language catalog integrity, bundled asset hashes, model checksum verification, and a manifest privacy test that fails if `INTERNET` is ever declared.
 
 ### On-Device Instrumentation Tests (ARM64 Android 13+)
 
@@ -76,8 +76,8 @@ adb uninstall org.tinyflow.test
 | Area | Files |
 | :--- | :--- |
 | Native JNI & ASR wrapper (big-core pinning, threads) | `app/src/main/cpp/tinyflow.c`, `TinyAsr.kt` |
-| Model catalog, bundled runtime models, verified import | `Language.kt`, `Models.kt` |
-| Audio capture, live partials, inference service | `MicService.kt` |
+| Model catalog, bundled runtime models, verified import, pack manager | `Language.kt`, `Models.kt` |
+| Audio capture, live partials, auto language detection, auto-finish, inference service | `MicService.kt`, `EngineGuard.kt` |
 | Transcript post-processing: commands & replacements | `Utterance.kt` |
 | Accessibility overlay, session guard, editor commands | `BubbleService.kt`, `Session.kt`, `ShakeDetector.kt` |
 | Floating bubble view, gestures, live caption overlay | `FloatingBubble.kt`, `BubbleGesture.kt`, `BubbleStyle.kt`, `InteractionSounds.kt` |

@@ -129,8 +129,12 @@ internal object Utterance {
 internal object VoicePrefs {
     const val COMMANDS = "commands"
     const val REPLACEMENTS = "replacements"
+    const val AUTO_FINISH = "autoFinish"
+    const val CONTEXT = "context"
     private fun prefs(context: Context) = context.getSharedPreferences("voice", Context.MODE_PRIVATE)
     fun commands(context: Context): Boolean = prefs(context).getBoolean(COMMANDS, true)
+    fun autoFinish(context: Context): Boolean = prefs(context).getBoolean(AUTO_FINISH, true)
+    fun context(context: Context): String = prefs(context).getString(CONTEXT, "") ?: ""
     fun replacements(context: Context): String = prefs(context).getString(REPLACEMENTS, "") ?: ""
     fun rules(context: Context): List<ReplacementRule> = ReplacementRule.parse(replacements(context))
 }

@@ -2,7 +2,7 @@
   <img src="docs/images/hero-dark.png" alt="TinyFlow — offline voice dictation for Android" width="100%">
 </p>
 
-# TinyFlow (personal fork) · v0.14.0
+# TinyFlow (personal fork) · v0.15.0
 
 Free, open-source, **100% offline voice dictation for Android** that floats above the keyboard you already use. Forked from [apowaf/TinyFlow](https://github.com/apowaf/TinyFlow) (GPL-3.0-or-later), powered by [TinyASR](https://github.com/dkaraush/tinyasr).
 
@@ -15,15 +15,19 @@ Free, open-source, **100% offline voice dictation for Android** that floats abov
 | Area | Change |
 | :--- | :--- |
 | **Offline proof** | `android.permission.INTERNET` removed. Language packs are imported from a file you download in your browser; exact size + SHA-256 checked before use. |
-| **Zero-setup runtime models** | Silero VAD and TinyPar are bundled and verified on import (~2.6 MB), so only one language pack file is needed. |
+| **Zero-setup runtime models** | Silero VAD, TinyPar and TinyLID are bundled and verified on import (~7 MB), so only one language pack file is needed. |
+| **Auto-detect language** | Pick languages in **Change** and turn on **Auto-detect** for English + Arabic (Egypt) or any other imported packs. TinyLID identifies the spoken language from the first ~1.5 s of speech and TinyASR switches model before decoding; the same language handles the whole utterance. |
+| **Context words** | Add names, commands and jargon in **Voice → Context words**; TinyASR biases its decoding toward them (e.g. `git status`, `ssh`, hostnames). |
+| **Finish on pause** | Hands-free recording inserts automatically when the sentence ends (TinyASR end-of-turn head, with a 1.5 s silence fallback for models without one). Hold-to-talk still waits for release. Toggle in **Voice**. |
+| **Pack manager** | **Change → Packs** lists imported packs with Verify (SHA-256), Delete, and **Reset speech engine** recovery after a bad crash. |
 | **Live captions** | While recording, a two-tone caption above the bubble shows finalized words in normal ink and in-progress guesses in accent colour. |
 | **Voice editing commands** | Whole-utterance commands: “new line”, “new paragraph”, “delete that”, “delete word”, “backspace”, “clear all”, “select all”, “copy”, “cut”, “paste”, “press enter”, “period”, “comma”, “question mark”, “exclamation mark”, and “literal …” escape. |
 | **Cleanup rules** | User-editable replacements in **Voice** tab: `phrase => replacement` or `re:pattern => replacement` (regex, `$1` groups). Runs before commands. |
 | **Terminal-friendly** | Fields that disable suggestions (Termius, code editors) get lowercased text with trailing sentence punctuation dropped; “press enter” sends a real Enter key. Consecutive dictations get a space when needed (without reading editor contents). |
 | **Lean always-ready** | Quick Settings tile toggles the bubble from anywhere; the ASR model unloads after 5 minutes idle and the bubble turns itself off after 30 minutes with the screen locked. |
 | **Faster inference** | Native glue pins the inference thread to the phone's fastest cores and sizes TinyASR worker threads to that cluster (up to 4), with 16 KB page alignment. |
-| **Own release build** | R8 minification, resource shrinking, non-debuggable release signed with your own keystore via untracked `keystore.properties`; ~6.5 MB APK. |
-| **Local CI + tests** | `./scripts/ci.sh` gate (tests, lint, debug + release APK verification) and 39 JVM tests: manifest privacy, bundled asset hashes, live-preview, spacing, terminal-mode and command/replacement units. |
+| **Own release build** | R8 minification, resource shrinking, non-debuggable release signed with your own keystore via untracked `keystore.properties`; ~10 MB APK. |
+| **Local CI + tests** | `./scripts/ci.sh` gate (tests, lint, debug + release APK verification) and 40 JVM tests: manifest privacy, bundled asset hashes, live-preview, end-of-turn, spacing, terminal-mode and command/replacement units. |
 
 Inspired by ideas from [Lysan](https://github.com/jimskin03/lysan) / Kõnele (zero-INTERNET import flow, Kõnele-style voice commands, live captions). See [NOTICE](NOTICE).
 
@@ -33,7 +37,7 @@ Inspired by ideas from [Lysan](https://github.com/jimskin03/lysan) / Kõnele (ze
 
 1. **Install** `app-release.apk` from the build artifacts (or CI). Your own build is signed with your key.
 2. **Download a language pack** in the browser: on Main tap **Change**, pick a language (English uses `en-ru-uk.tzf.gz`, ~32 MiB), tap **Open pack link**, save the `.gz` file from Hugging Face.
-3. **Import it**: return to TinyFlow and tap **Import file**, choose the downloaded `.tzf.gz` from Downloads. TinyFlow checks size and SHA-256, unpacks to private storage and selects the language.
+3. **Import it**: return to TinyFlow and tap **Import file**, choose the downloaded `.tzf.gz` from Downloads. TinyFlow checks size and SHA-256, unpacks to private storage and selects the language. Add more packs the same way, then use **Change → Auto-detect** to detect between them (e.g. English and Arabic (Egypt)); **Change → Packs** can verify or delete installed packs.
 4. **Permissions**: allow microphone, then enable **TinyFlow** in Accessibility. On Android 13+ sideloaded APKs: **App info → ⋮ → Allow restricted settings** first if the toggle is greyed out.
 5. **Turn on the bubble**, focus any text field with your keyboard open, and dictate.
 
@@ -48,7 +52,7 @@ Language packs are shared across languages that use the same model (e.g. English
 | Goal | Gesture |
 | :--- | :--- |
 | **Hold to talk** | Press and hold (~170 ms), speak, release to insert at the cursor |
-| **Hands-free** | Tap the bubble once — or slide inward toward the double arrow while holding — then tap **✓** to insert or **×** to discard |
+| **Hands-free** | Tap the bubble once — or slide inward toward the double arrow while holding — speak, and it inserts when you pause (or tap **✓** / **×** anytime) |
 | **Cancel while holding** | Drag down to the red **×** and release when it snaps in |
 | **Reposition** | Drag right away to move it; it lifts above the keyboard and remembers its spot |
 | **10-minute snooze** | Drop the idle bubble on the bottom-centre sleep icon; shake or tap **Resume now** to wake |
@@ -58,6 +62,8 @@ Language packs are shared across languages that use the same model (e.g. English
 Commands work when the **entire utterance** is the command (case-insensitive, trailing punctuation ignored). Punctuation, capitalization and paragraph breaks are already produced on-device by TinyPar; commands and replacements run on the final transcript before insertion. Undo/delete commands operate only on text this service inserted in the current editor — TinyFlow never reads surrounding text.
 
 **Terminals and code fields:** when the focused field disables keyboard suggestions (Termius does), TinyFlow lowercases the transcript, strips trailing sentence punctuation, and sends “press enter” as a hardware Enter key so commands run. Recognition itself still comes from the same offline model, and replacement rules run after the terminal cleanup so you can map misheard words (e.g. `get status => git status`).
+
+**Auto-finish:** with **Finish on pause** on (default), hands-free recording finishes when the end-of-turn model hears the sentence end, or after 1.5 s of silence when a pack has no end-of-turn head (the Arabic pack). Hold-to-talk always finishes on release. Turn it off in **Voice** if you prefer to tap ✓ manually.
 
 **Spacing:** consecutive dictations into the same field get a space when the previous inserted text did not end with whitespace and the new text starts with a letter, digit or quote; TinyFlow uses only its own insertion history, never the editor contents.
 

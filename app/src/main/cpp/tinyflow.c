@@ -3,12 +3,16 @@
 #include <jni.h>
 #include <sched.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include "tinyasr.h"
+#include "tinylid.h"
 
 #define METHOD(name) JNICALL Java_org_tinyflow_TinyAsr_##name
 #define MODEL ((tinyasr_models *)(intptr_t)handle)
 #define SESSION ((tinyasr_session *)(intptr_t)handle)
+#define LID ((TinylidModel *)(intptr_t)handle)
+#define LID_MODEL ((TinylidModel *)(intptr_t)handle)
 
 // Pin the calling inference thread (and the engine's helper threads, which inherit its affinity)
 // to the phone's fastest cores; the engine gets one worker per big core, at most four.
@@ -109,4 +113,99 @@ JNIEXPORT void METHOD(end)(JNIEnv *env, jobject obj, jlong handle) {
 
 JNIEXPORT void METHOD(unload)(JNIEnv *env, jobject obj, jlong handle) {
     tinyasr_free(MODEL);
+}
+
+JNIEXPORT void METHOD(setContext)(JNIEnv *env, jobject obj, jlong handle, jstring context) {
+    if (!handle) return;
+    if (!context) {
+        tinyasr_session_set_context(SESSION, NULL, NULL, NULL, 0);
+        return;
+    }
+    const char *text = (*env)->GetStringUTFChars(env, context, NULL);
+    if (!text) return;
+    tinyasr_session_set_context(SESSION, text, NULL, NULL, 0);
+    (*env)->ReleaseStringUTFChars(env, context, text);
+}
+
+static unsigned char *read_all(const char *path, size_t *len) {
+    FILE *f = fopen(path, "rb");
+    if (!f) return NULL;
+    if (fseek(f, 0, SEEK_END) != 0) { fclose(f); return NULL; }
+    long size = ftell(f);
+    if (size <= 0 || fseek(f, 0, SEEK_SET) != 0) { fclose(f); return NULL; }
+    unsigned char *buf = malloc((size_t)size);
+    if (!buf) { fclose(f); return NULL; }
+    size_t n = fread(buf, 1, (size_t)size, f);
+    fclose(f);
+    if (n != (size_t)size) { free(buf); return NULL; }
+    *len = n;
+    return buf;
+}
+
+JNIEXPORT jlong METHOD(lidLoad)(JNIEnv *env, jobject obj, jstring model, jstring vad) {
+    const char *mp = (*env)->GetStringUTFChars(env, model, NULL);
+    const char *vp = mp ? (*env)->GetStringUTFChars(env, vad, NULL) : NULL;
+    size_t mlen = 0, vlen = 0;
+    unsigned char *mb = mp ? read_all(mp, &mlen) : NULL;
+    unsigned char *vb = vp ? read_all(vp, &vlen) : NULL;
+    TinylidModel *lid = NULL;
+    if (mb && vb) {
+        lid = tinylid_load(mb, mlen);
+        if (lid && tinylid_set_vad(lid, vb, vlen) != 0) {
+            tinylid_free(lid);
+            lid = NULL;
+        }
+    }
+    free(mb);
+    free(vb);
+    if (mp) (*env)->ReleaseStringUTFChars(env, model, mp);
+    if (vp) (*env)->ReleaseStringUTFChars(env, vad, vp);
+    if (!lid) {
+        fail(env, "Could not load language detector");
+    } else {
+        int big = pin_to_big_cores();
+        tinylid_set_threads(lid, (uint32_t)(big > 0 ? (big > 4 ? 4 : big) : 2));
+    }
+    return (jlong)(intptr_t)lid;
+}
+
+JNIEXPORT void METHOD(lidUnload)(JNIEnv *env, jobject obj, jlong handle) {
+    tinylid_free(LID_MODEL);
+}
+
+JNIEXPORT jstring METHOD(lidDetect)(JNIEnv *env, jobject obj, jlong handle, jshortArray pcm, jint n, jstring candidates) {
+    if (!handle || n <= 0 || !(*env)->GetArrayLength(env, pcm)) return (*env)->NewStringUTF(env, "");
+    jsize available = (*env)->GetArrayLength(env, pcm);
+    jint count = n < available ? n : available;
+    float *samples = malloc((size_t)count * sizeof(float));
+    jshort *tmp = malloc((size_t)count * sizeof(jshort));
+    if (!samples || !tmp) {
+        free(samples);
+        free(tmp);
+        fail(env, "Out of memory");
+        return NULL;
+    }
+    const char *cand = (*env)->GetStringUTFChars(env, candidates, NULL);
+    if (!cand) {
+        free(samples);
+        free(tmp);
+        return NULL;
+    }
+    (*env)->GetShortArrayRegion(env, pcm, 0, count, tmp);
+    if ((*env)->ExceptionCheck(env)) {
+        free(samples);
+        free(tmp);
+        (*env)->ReleaseStringUTFChars(env, candidates, cand);
+        return NULL;
+    }
+    for (jint i = 0; i < count; i++) samples[i] = tmp[i] / 32768.0f;
+    free(tmp);
+    char lang[64];
+    float p = 0;
+    int r = tinylid_detect(LID, samples, (size_t)count, cand, lang, sizeof lang, &p);
+    free(samples);
+    (*env)->ReleaseStringUTFChars(env, candidates, cand);
+    char out[128];
+    if (r == 1) snprintf(out, sizeof out, "%s|%.4f", lang, p); else out[0] = 0;
+    return (*env)->NewStringUTF(env, out);
 }

@@ -123,6 +123,8 @@ internal class FloatingBubble(
     private var visible = false
     private var active = false
     private val gesture = BubbleGesture(ViewConfiguration.get(context).scaledTouchSlop)
+    /** True while a finger is holding the bubble for push-to-talk; auto-finish waits for release. */
+    val holding: Boolean get() = gesture.holding
     private var slideAnimator: ValueAnimator? = null
     private var downX = 0f
     private var downY = 0f

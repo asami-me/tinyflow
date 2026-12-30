@@ -10,8 +10,8 @@ Engine and model files: https://github.com/dkaraush/tinyasr
 and https://huggingface.co/TelegramMessenger/TinyASR
 Licensed under the Apache License, Version 2.0 (see app/src/main/assets/TinyASR-LICENSE.txt).
 
-Silero VAD and TinyPar runtime models
--------------------------------------
+Silero VAD, TinyPar and TinyLID runtime models
+----------------------------------------------
 Bundled in app/src/main/assets/models/ from the pinned TelegramMessenger/TinyASR
 revision (0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239). Apache-2.0.
 

@@ -127,8 +127,13 @@ private fun Home(
     var page by rememberSaveable { mutableIntStateOf(0) }
     var haptics by remember { mutableStateOf(placement.getBoolean(BubbleStyle.HAPTICS, true)) }
     val selected by Models.current.collectAsState()
+    val autoState by Models.currentAuto.collectAsState()
+    val changes by Models.changes.collectAsState()
+    LaunchedEffect(Unit) { Models.refresh(context) }
     val language = selected ?: Models.selected(context)
-    val pack = Models.pack(context, language)
+    val autoLangs = remember(changes, language) { Models.autoLanguages(context) }
+    val auto = autoState && autoLangs.isNotEmpty()
+    val pack = remember(language, changes) { Models.pack(context, language) }
     val importing by Models.importing.collectAsState()
     val recent by BubbleService.recent.collectAsState()
     val until by BubbleService.snoozeUntil.collectAsState()
@@ -143,7 +148,7 @@ private fun Home(
         }
     }
     val importingNow = importing?.let { it.error == null } == true
-    val installed = pack.ready
+    val installed = if (auto) autoLangs.isNotEmpty() else pack.ready
     val ready = mic && connected && installed
     var picker by remember { mutableStateOf(false) }
     val current by rememberUpdatedState(language)
@@ -224,7 +229,7 @@ private fun Home(
                                     fontWeight = FontWeight.SemiBold)
                                 Text(when {
                                     snoozed -> "Snoozed · $minutes min left"
-                                    enabled -> "On · ${language.label}"
+                                    enabled -> "On · ${if (auto) "Auto" else language.label}"
                                     ready -> "Off · Ready to turn on"
                                     else -> "Off · Finish setup below"
                                 }, color = Color(0xffc8cac0), style = MaterialTheme.typography.bodyMedium)
@@ -245,7 +250,9 @@ private fun Home(
                             Column(Modifier.weight(1f)) {
                                 Text("Dictation language", style = MaterialTheme.typography.labelMedium,
                                     color = colors.onSurfaceVariant)
-                                Text(language.label, style = MaterialTheme.typography.titleLarge)
+                                Text(if (auto) "Auto-detect" else language.label, style = MaterialTheme.typography.titleLarge)
+                                if (auto) Text(autoLangs.joinToString(" · ") { it.label },
+                                    style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                             }
                             OutlinedButton(onClick = { tick(); picker = true }, enabled = !importingNow) { Text("Change") }
                         }
@@ -335,11 +342,15 @@ private fun Home(
             }
         }
     }
-    if (picker) LanguagePicker(language, { picker = false }) { choice ->
+    if (picker) LanguagePicker(language, auto, { picker = false }, { choice ->
         tick()
         Models.select(context, choice)
         picker = false
-    }
+    }, {
+        tick()
+        Models.setAuto(context, true)
+        picker = false
+    })
     if (consent) AlertDialog(
         onDismissRequest = { consent = false },
         title = { Text("Allow accessibility access?") },
@@ -349,7 +360,7 @@ private fun Home(
     )
 }
 
-private fun Filesize(bytes: Long) = "${(bytes + 1048575) / 1048576} MiB"
+internal fun Filesize(bytes: Long) = "${(bytes + 1048575) / 1048576} MiB"
 
 @Composable
 private fun PreferenceSwitch(title: String, detail: String, value: Boolean, change: (Boolean) -> Unit) {

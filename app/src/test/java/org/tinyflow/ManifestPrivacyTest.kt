@@ -29,7 +29,7 @@ class ManifestPrivacyTest {
     }
 
     @Test fun bundledRuntimeModelsMatchPinnedHashes() {
-        for (part in listOf(Models.vad, Models.para)) {
+        for (part in listOf(Models.vad, Models.para, Models.lid)) {
             val asset = listOf(File("src/main/assets/models/${part.name}"),
                 File("app/src/main/assets/models/${part.name}")).firstOrNull { it.isFile }
                 ?: error("Missing bundled ${part.name}")

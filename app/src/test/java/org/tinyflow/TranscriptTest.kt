@@ -13,6 +13,14 @@ class TranscriptTest {
         val text = Transcript()
         text.accept("""[{"type":"partial","open":[{"text":"wrong"}]},{"type":"eou"}]""")
         assertEquals("", text.toString())
+        assertEquals(0f, text.takeEou())
+    }
+
+    @Test fun eouProbabilityIsTakenOnce() {
+        val text = Transcript()
+        text.accept("""[{"type":"eou","at":1.2,"p":0.42},{"type":"eou","at":2.4,"p":0.87}]""")
+        assertEquals(0.87f, text.takeEou(), 0.0001f)
+        assertEquals(0f, text.takeEou())
     }
 
     @Test fun partialPreviewShowsCommittedAndGuessSeparately() {

@@ -13,9 +13,11 @@ import android.media.MediaRecorder
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.util.Log
 import android.widget.Toast
 import androidx.core.content.edit
 import kotlinx.coroutines.flow.MutableStateFlow
+import java.io.File
 import java.util.concurrent.Executors
 import java.util.concurrent.ArrayBlockingQueue
 import kotlin.math.sqrt
@@ -24,10 +26,12 @@ interface DictationController {
     fun prime() {}
     fun discardPrime() {}
     fun dictate(level: (Float) -> Unit, result: (String) -> Unit, error: (String) -> Unit,
-                partial: (String, Int) -> Unit = { _, _ -> })
+                partial: (String, Int) -> Unit = { _, _ -> }, onEou: () -> Unit = {})
     fun finish()
     fun cancel()
 }
+
+private class EnginePaused : Exception()
 
 /** One queue per touch. No inference or persistence until a tap or hold is confirmed. */
 private class Capture(val id: Long) {
@@ -46,6 +50,12 @@ class MicService : Service(), DictationController {
         private const val PREFS = "bubble_service"
         private const val ENABLED = "enabled"
         private const val IDLE_UNLOAD_MS = 5 * 60_000L
+        private const val DETECT_FIRST = 16000 * 3 / 2
+        private const val DETECT_STEP = 8000
+        private const val DETECT_MAX = 16000 * 5
+        private const val AUTO_SILENCE = 16000 * 3 / 2
+        private const val SPEECH_RMS = 450.0
+        private const val SPEECH_MIN = 1600
 
         /** User intent, persisted so the bubble can return after an accessibility service rebind. */
         fun enabled(context: Context): Boolean =
@@ -59,7 +69,8 @@ class MicService : Service(), DictationController {
     private val capture = Executors.newSingleThreadExecutor()
     private val inference = Executors.newSingleThreadExecutor()
     private var decoder: Decoder? = null
-    private var decoderLanguage: Language? = null
+    private var decoderPack: String? = null
+    private var lid = 0L
     private val pack get() = Models.pack(this)
     @Volatile private var recording = false
     private val main = Handler(Looper.getMainLooper())
@@ -71,10 +82,58 @@ class MicService : Service(), DictationController {
         val at = generation
         inference.execute {
             if (generation == at) {
-                decoder?.close()
-                decoder = null
+                closeDecoder()
+                if (lid != 0L) {
+                    TinyAsr.lidUnload(lid)
+                    lid = 0L
+                }
             }
         }
+    }
+
+    private fun closeDecoder() {
+        decoder?.close()
+        decoder = null
+        decoderPack = null
+    }
+
+    private fun engineFor(app: Context, language: Language): Decoder {
+        val target = Models.pack(app, language)
+        val key = target.asr.path
+        if (decoderPack != key) {
+            closeDecoder()
+            if (EngineGuard.blocked(app, language.model)) throw EnginePaused()
+            EngineGuard.loading(app, language.model)
+            decoder = Decoder(target)
+            decoderPack = key
+        } else {
+            EngineGuard.loading(app, language.model)
+        }
+        return decoder!!
+    }
+
+    private fun detectLanguage(app: Context, parts: List<ShortArray>, total: Int, languages: List<Language>): Language? {
+        val first = Models.pack(app, languages.first())
+        Models.ensureRuntime(app, first.root)
+        if (lid == 0L) {
+            lid = runCatching {
+                TinyAsr.lidLoad(File(first.root, Models.lid.name).path, File(first.root, Models.vad.name).path)
+            }.onFailure { Log.w("TinyFlow", "lidLoad failed", it) }.getOrDefault(0L)
+            if (lid == 0L) return null
+        }
+        val pcm = ShortArray(total)
+        var offset = 0
+        for (part in parts) {
+            part.copyInto(pcm, offset)
+            offset += part.size
+        }
+        val unique = languages.distinctBy { it.code.substringBefore('-').substringBefore('_').lowercase() }
+        val candidates = unique.joinToString(",") { it.code }
+        val detected = runCatching { TinyAsr.lidDetect(lid, pcm, total, candidates) }
+            .onFailure { Log.w("TinyFlow", "lidDetect failed", it) }
+            .getOrDefault("")
+        val code = detected.substringBefore('|').trim()
+        return languages.firstOrNull { it.code.equals(code, ignoreCase = true) }
     }
 
     private fun scheduleUnload() {
@@ -196,7 +255,7 @@ class MicService : Service(), DictationController {
     }
 
     override fun dictate(level: (Float) -> Unit, result: (String) -> Unit, error: (String) -> Unit,
-                         partial: (String, Int) -> Unit) {
+                         partial: (String, Int) -> Unit, onEou: () -> Unit) {
         if (pending == null) prime()
         main.removeCallbacks(unload)
         val stream = pending ?: return error("Microphone is busy.")
@@ -205,7 +264,12 @@ class MicService : Service(), DictationController {
         stream.failure?.let { return error(it) }
         stream.level = level
         stream.error = error
+        val app = applicationContext
         val selectedPack = pack
+        val autoLanguages = if (Models.isAuto(app)) Models.autoLanguages(app) else emptyList()
+        val detect = autoLanguages.size > 1
+        val fixed = if (autoLanguages.size == 1) autoLanguages.first() else selectedPack.language
+        val context = VoicePrefs.context(app)
         setListening(true)
         val id = stream.id
         fun fail(message: String) {
@@ -214,31 +278,106 @@ class MicService : Service(), DictationController {
         inference.execute {
             if (id != generation) return@execute
             try {
-                // Decoder ownership stays on the inference thread, including during a language change.
-                if (decoderLanguage != selectedPack.language) {
-                    decoder?.close()
-                    decoder = null
-                    decoderLanguage = selectedPack.language
-                }
-                val engine = decoder ?: Decoder(selectedPack).also { decoder = it }
-                var shown = ""
-                var postedAt = 0L
-                val text = engine.transcribe({ stream.frames.take().takeUnless { it === stream.eos } }, { generation != id }) { preview, committed ->
-                    // Live captions are a preview only; throttle UI updates to about 10 per second.
-                    val now = SystemClock.uptimeMillis()
-                    if (preview != shown && (now - postedAt >= 80 || preview.isEmpty())) {
-                        shown = preview
-                        postedAt = now
-                        main.post { if (id == generation) partial(preview, committed) }
+                var language = fixed
+                var source: () -> ShortArray? = { stream.frames.take().takeUnless { it === stream.eos } }
+                if (detect) {
+                    val buffered = ArrayList<ShortArray>()
+                    var total = 0
+                    var consumed = 0
+                    var ended = false
+                    var nextCheck = DETECT_FIRST
+                    var chosen: Language? = null
+                    // Keep a rolling window so waiting silently before speaking does not waste memory
+                    // or commit to a fallback language before any speech is heard.
+                    while (generation == id) {
+                        val chunk = stream.frames.take()
+                        if (chunk === stream.eos) {
+                            ended = true
+                            break
+                        }
+                        buffered.add(chunk)
+                        total += chunk.size
+                        consumed += chunk.size
+                        while (buffered.size > 1 && total > DETECT_MAX) {
+                            total -= buffered.removeAt(0).size
+                        }
+                        if (consumed >= nextCheck) {
+                            chosen = detectLanguage(app, buffered, total, autoLanguages)
+                            if (chosen != null) break
+                            nextCheck = consumed + DETECT_STEP
+                        }
+                    }
+                    if (generation != id) return@execute
+                    if (chosen == null && total > 0) {
+                        chosen = detectLanguage(app, buffered, total, autoLanguages)
+                    }
+                    language = chosen ?: fixed
+                    val iterator = buffered.iterator()
+                    var finished = ended
+                    source = {
+                        when {
+                            iterator.hasNext() -> iterator.next()
+                            finished -> null
+                            else -> {
+                                val next = stream.frames.take()
+                                if (next === stream.eos) {
+                                    finished = true
+                                    null
+                                } else next
+                            }
+                        }
                     }
                 }
+                val engine = engineFor(app, language)
+                val rawSource = source
+                var speechSamples = 0
+                var silentSamples = 0
+                var reportedSilence = false
+                source = {
+                    val chunk = rawSource()
+                    if (chunk != null) {
+                        var power = 0.0
+                        for (sample in chunk) power += sample.toDouble() * sample
+                        val rms = sqrt(power / chunk.size)
+                        if (rms >= SPEECH_RMS) {
+                            speechSamples += chunk.size
+                            silentSamples = 0
+                            reportedSilence = false
+                        } else if (speechSamples >= SPEECH_MIN) {
+                            silentSamples += chunk.size
+                            if (silentSamples >= AUTO_SILENCE && !reportedSilence) {
+                                reportedSilence = true
+                                main.post { if (id == generation) onEou() }
+                            }
+                        }
+                    }
+                    chunk
+                }
+                var shown = ""
+                var postedAt = 0L
+                val text = engine.transcribe(source, { generation != id }, context,
+                    onPartial = { preview, committed ->
+                        // Live captions are a preview only; throttle UI updates to about 10 per second.
+                        val now = SystemClock.uptimeMillis()
+                        if (preview != shown && (now - postedAt >= 80 || preview.isEmpty())) {
+                            shown = preview
+                            postedAt = now
+                            main.post { if (id == generation) partial(preview, committed) }
+                        }
+                    },
+                    onEou = { main.post { if (id == generation) onEou() } })
+                EngineGuard.success(app)
                 main.post { if (id == generation) result(text) }
                 main.post { if (id == generation) scheduleUnload() }
-            } catch (_: Exception) {
-                decoder?.close()
-                decoder = null
+            } catch (_: EnginePaused) {
+                fail(EngineGuard.MESSAGE)
+            } catch (e: Exception) {
+                Log.w("TinyFlow", "dictate failed", e)
+                closeDecoder()
+                EngineGuard.success(app)
                 fail("Could not transcribe. Check your language model in TinyFlow.")
             } catch (_: LinkageError) {
+                EngineGuard.success(app)
                 fail("TinyASR could not load on this device.")
             }
         }
@@ -263,7 +402,13 @@ class MicService : Service(), DictationController {
         generation++
         recording = false
         capture.shutdown()
-        inference.execute { decoder?.close(); decoder = null }
+        inference.execute {
+            closeDecoder()
+            if (lid != 0L) {
+                TinyAsr.lidUnload(lid)
+                lid = 0L
+            }
+        }
         inference.shutdown()
         main.removeCallbacksAndMessages(null)
         stopForeground(STOP_FOREGROUND_REMOVE)

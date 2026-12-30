@@ -12,6 +12,10 @@ internal object TinyAsr {
     external fun finish(session: Long): ByteArray
     external fun end(session: Long)
     external fun unload(model: Long)
+    external fun setContext(session: Long, context: String)
+    external fun lidLoad(model: String, vad: String): Long
+    external fun lidUnload(lid: Long)
+    external fun lidDetect(lid: Long, pcm: ShortArray, count: Int, candidates: String): String
 }
 
 /** Only the final, full-context words may be inserted into the editor; partial guesses stay in the bubble. */
@@ -19,6 +23,7 @@ internal class Transcript {
     private val text = StringBuilder()
     private var partialText = ""
     private var partialJoin = false
+    private var eou = 0f
 
     fun accept(json: String) {
         val events = JSONArray(json)
@@ -42,6 +47,10 @@ internal class Transcript {
                     val tailJoin = appendWords(preview, tail)
                     partialJoin = openJoin ?: tailJoin ?: false
                     partialText = preview.toString()
+                }
+                "eou" -> {
+                    val p = event.optDouble("p", 0.0).toFloat()
+                    if (p > eou) eou = p
                 }
                 else -> continue
             }
@@ -81,22 +90,37 @@ internal class Transcript {
     /** Number of committed UTF-16 characters in [preview]; used to color the live caption. */
     fun committedLength(): Int = text.length
 
+    /** Highest end-of-turn probability in the last pushed events, consumed once. */
+    fun takeEou(): Float {
+        val p = eou
+        eou = 0f
+        return p
+    }
+
     override fun toString() = text.toString().trim()
 }
 
 /** The owning service serializes all calls, including cleanup, on one decoder thread. */
 internal class Decoder(private val pack: Pack) : Closeable {
+    companion object {
+        const val EOU_THRESHOLD = 0.5f
+    }
+
     private var model = TinyAsr.load(pack.asr.path, pack.vad.path, pack.para.path)
 
-    fun transcribe(next: () -> ShortArray?, cancelled: () -> Boolean, onPartial: (String, Int) -> Unit = { _, _ -> }): String {
+    fun transcribe(next: () -> ShortArray?, cancelled: () -> Boolean, context: String = "",
+                   onPartial: (String, Int) -> Unit = { _, _ -> }, onEou: (Float) -> Unit = {}): String {
         check(model != 0L)
         val session = TinyAsr.start(model, pack.language.code)
+        if (context.isNotBlank()) TinyAsr.setContext(session, context)
         try {
             val transcript = Transcript()
             var shown = ""
             while (!cancelled()) {
                 val chunk = next() ?: break
                 transcript.accept(TinyAsr.push(session, chunk, chunk.size).decodeToString())
+                val eou = transcript.takeEou()
+                if (eou > EOU_THRESHOLD) onEou(eou)
                 val preview = transcript.preview()
                 if (preview != shown) {
                     shown = preview

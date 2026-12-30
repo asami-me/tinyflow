@@ -34,6 +34,8 @@ internal fun VoiceSettings(tick: () -> Unit) {
     val context = LocalContext.current
     val prefs = remember(context) { context.getSharedPreferences("voice", Context.MODE_PRIVATE) }
     var commands by rememberSaveable { mutableStateOf(VoicePrefs.commands(context)) }
+    var autoFinish by rememberSaveable { mutableStateOf(VoicePrefs.autoFinish(context)) }
+    var contextWords by rememberSaveable { mutableStateOf(VoicePrefs.context(context)) }
     var rules by rememberSaveable { mutableStateOf(VoicePrefs.replacements(context)) }
     val colors = MaterialTheme.colorScheme
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
@@ -68,6 +70,34 @@ internal fun VoiceSettings(tick: () -> Unit) {
                 }
                 Text("Use “literal …” to type command words verbatim.", style = MaterialTheme.typography.bodySmall,
                     color = colors.onSurfaceVariant)
+            }
+        }
+        Surface(shape = RoundedCornerShape(22.dp)) {
+            Row(Modifier.fillMaxWidth().toggleable(autoFinish, role = Role.Switch) {
+                autoFinish = it
+                prefs.edit { putBoolean(VoicePrefs.AUTO_FINISH, it) }
+                if (it) tick()
+            }.padding(horizontal = 18.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f).padding(end = 12.dp)) {
+                    Text("Finish on pause", style = MaterialTheme.typography.titleMedium)
+                    Text("Hands-free recording inserts when the sentence ends. Hold-to-talk still finishes on release.",
+                        style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                }
+                Switch(checked = autoFinish, onCheckedChange = null)
+            }
+        }
+        Surface(shape = RoundedCornerShape(22.dp)) {
+            Column(Modifier.padding(18.dp)) {
+                Text("Context words", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Text("Words and names TinyASR should favour, separated by spaces or commas. Longer or rare words work best; add short misheard words as replacement rules instead.",
+                    style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 6.dp))
+                OutlinedTextField(contextWords, {
+                    contextWords = it
+                    prefs.edit { putString(VoicePrefs.CONTEXT, it) }
+                }, Modifier.fillMaxWidth().padding(top = 10.dp), minLines = 2,
+                    placeholder = { Text("git status, ssh, kubectl, Ahmeds-Mac-mini, TinyFlow") },
+                    shape = RoundedCornerShape(18.dp))
             }
         }
         Surface(shape = RoundedCornerShape(22.dp)) {

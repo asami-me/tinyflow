@@ -258,7 +258,10 @@ class BubbleService : AccessibilityService() {
         bubble?.listening(true)
         sounds?.play(Cue.START)
         main.postDelayed(timeout, 5 * 60_000L)
-        mic.dictate({ bubble?.level(it) }, ::insert, ::cancelDictation) { text, committed -> bubble?.caption(text, committed) }
+        mic.dictate({ bubble?.level(it) }, ::insert, ::cancelDictation,
+            { text, committed -> bubble?.caption(text, committed) }) {
+            if (VoicePrefs.autoFinish(this) && bubble?.holding != true) finishDictation()
+        }
     }
 
     private fun finishDictation() {

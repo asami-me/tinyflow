@@ -31,17 +31,17 @@ internal fun Guide(prefs: SharedPreferences, tick: () -> Unit) {
                     style = MaterialTheme.typography.titleMedium)
                 Text(when (mode) {
                     0 -> "Drag right away to move the bubble. You can leave it over the keys. Next time the keyboard opens, TinyFlow lifts it just above the keys and remembers that spot."
-                    1 -> "Tap once and speak. Tap ✓ to insert your words at the cursor or × to discard them. Drag the waveform to move the controls."
+                    1 -> "Tap once and speak. With Finish on pause on, it inserts when you stop speaking; tap ✓ to finish now or × to discard. Drag the waveform to move the controls."
                     else -> "Hold until the waveform appears. Speak and release to insert. To cancel, slide down to the red × and release when the bubble snaps in."
                 }, color = colors.onSurfaceVariant)
             }
         }
         listOf(
-            "Switch to hands-free" to "While holding, slide toward the double arrow until the circle fills. Release and keep talking. Tap ✓ when you finish.",
+            "Switch to hands-free" to "While holding, slide toward the double arrow until the circle fills. Release and keep talking; TinyFlow inserts when you pause, or tap ✓ when you finish.",
             "Take a break" to "Drag the idle bubble to the sleep icon for a 10-minute pause. Shake your phone or tap Resume now on Main to wake it.",
             "Start from anywhere" to "Add the TinyFlow tile to Quick Settings to turn the bubble on or off without opening the app. The bubble turns itself off after 30 minutes with the screen locked; tap the tile to bring it back. The speech model is unloaded after 5 minutes idle to save memory.",
-            "Change languages" to "Tap Change on Main. Search by name, open the pack link in your browser and import the file once. The next recording uses your selection offline.",
-            "Edit by voice" to "Open the Voice tab for spoken commands such as “delete that”, “new line” or “press enter”, and replacement rules for recurring mishearings. In terminals and code fields that disable suggestions, text is lowercased and trailing punctuation is dropped.",
+            "Change languages" to "Tap Change on Main. Search by name, open the pack link in your browser and import the file once. Turn on Auto-detect to let TinyLID choose between English and Arabic (Egypt) or any other imported packs. Tap Packs to verify or delete imported packs.",
+            "Edit by voice" to "Open the Voice tab for spoken commands such as “delete that”, “new line” or “press enter”, replacement rules for recurring mishearings, context words to bias names and jargon, and Finish on pause. In terminals and code fields that disable suggestions, text is lowercased and trailing punctuation is dropped.",
             "Recover your words" to "If an app misses your dictation, open Main and copy the last transcript within two minutes, before starting another recording."
         ).forEach { (name, detail) ->
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
