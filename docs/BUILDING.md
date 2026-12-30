@@ -29,7 +29,7 @@ cargo install cargo-ndk --version 4.1.2 --locked
   ```
   If `keystore.properties` is absent, release falls back to the debug keystore so forks can still build.
 - **macOS:** the NDK ships its LLVM toolchain under `toolchains/llvm/prebuilt/darwin-x86_64` (universal binaries), which the Gradle task detects automatically.
-- **Linux CI:** `.github/workflows/build.yml` runs tests, lint, and both APK builds. Add the four signing values as repository secrets (`KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`) to publish release-signed APKs.
+- **Local CI gate:** `./scripts/ci.sh` runs unit tests, lint, debug + release builds, then verifies the release APK signature, 16 KB alignment and prints its SHA-256. No GitHub Actions minutes are needed; keep this green before every commit or release.
 
 ### How `compileTinyAsr` Works
 

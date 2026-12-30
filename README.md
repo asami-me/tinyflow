@@ -21,7 +21,7 @@ Free, open-source, **100% offline voice dictation for Android** that floats abov
 | **Cleanup rules** | User-editable replacements in **Voice** tab: `phrase => replacement` or `re:pattern => replacement` (regex, `$1` groups). Runs before commands. |
 | **Faster inference** | Native glue pins the inference thread to the phone's fastest cores and sizes TinyASR worker threads to that cluster (up to 4), with 16 KB page alignment. |
 | **Own release build** | R8 minification, resource shrinking, non-debuggable release signed with your own keystore via untracked `keystore.properties`; ~6.5 MB APK. |
-| **CI + tests** | GitHub Actions build workflow, manifest privacy test, bundled asset hash test, live-preview + command/replacement unit tests. |
+| **Local CI + tests** | `./scripts/ci.sh` gate (tests, lint, debug + release APK verification) and 36 JVM tests: manifest privacy, bundled asset hashes, live-preview and command/replacement units. |
 
 Inspired by ideas from [Lysan](https://github.com/jimskin03/lysan) / Kõnele (zero-INTERNET import flow, Kõnele-style voice commands, live captions). See [NOTICE](NOTICE).
 
@@ -79,7 +79,7 @@ See [docs/BUILDING.md](docs/BUILDING.md). Short version:
 ```bash
 rustup target add aarch64-linux-android
 cargo install cargo-ndk --version 4.1.2 --locked
-./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug :app:assembleRelease
+./scripts/ci.sh
 ```
 
 Requirements: JDK 17+, Rust, Android SDK 36, NDK `28.2.13676358`. Signing uses untracked `keystore.properties` (falls back to debug key when absent).
