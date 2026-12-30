@@ -12,7 +12,6 @@ import android.os.Looper
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
 import android.widget.Toast
-import androidx.core.content.ContextCompat
 
 /** Quick Settings tile: start or stop the floating bubble without opening TinyFlow. */
 class BubbleTileService : TileService() {
@@ -45,8 +44,10 @@ class BubbleTileService : TileService() {
         val services = android.provider.Settings.Secure.getString(
             contentResolver, "enabled_accessibility_services"
         ) ?: return false
-        val component = ComponentName(this, BubbleService::class.java).flattenToString()
-        return enabled && services.split(':').any { it.equals(component, ignoreCase = true) }
+        val target = ComponentName(this, BubbleService::class.java)
+        return enabled && services.split(':').any {
+            ComponentName.unflattenFromString(it.trim()) == target
+        }
     }
 
     override fun onClick() {
@@ -55,16 +56,14 @@ class BubbleTileService : TileService() {
             MicService.setEnabled(this, false)
             stopService(Intent(this, MicService::class.java))
         } else {
-            val ready = accessibilityEnabled() &&
+            val ready = BubbleService.connected.value && accessibilityEnabled() &&
                 checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED &&
-                Models.pack(this).ready
+                Models.isReady(this)
             if (!ready) {
                 Toast.makeText(this, "Open TinyFlow to finish setup.", Toast.LENGTH_SHORT).show()
             } else {
                 MicService.setEnabled(this, true)
-                try {
-                    ContextCompat.startForegroundService(this, Intent(this, MicService::class.java))
-                } catch (_: RuntimeException) {
+                if (!MicService.start(this)) {
                     MicService.setEnabled(this, false)
                     Toast.makeText(this, "Could not start TinyFlow.", Toast.LENGTH_SHORT).show()
                 }

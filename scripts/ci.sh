@@ -15,7 +15,7 @@ fi
 export ANDROID_HOME
 
 echo "==> Tests, lint, debug + release APKs"
-./gradlew --console=plain :app:testDebugUnitTest :app:lintDebug :app:assembleDebug :app:assembleRelease
+./gradlew --console=plain :app:testDebugUnitTest :app:lintDebug :app:compileDebugAndroidTestKotlin :app:assembleDebug :app:assembleRelease
 
 APK=app/build/outputs/apk/release/app-release.apk
 if [[ ! -f "$APK" ]]; then

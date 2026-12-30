@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package org.tinyflow
 
+import android.content.Intent
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
@@ -30,7 +31,9 @@ internal fun LanguagePicker(selected: Language, auto: Boolean, dismiss: () -> Un
     var verified by remember { mutableStateOf(mapOf<String, String>()) }
     val changes by Models.changes.collectAsState()
     val matches = remember(query) { Language.entries.filter { it.matches(query) } }
+    val autoSet = remember(changes) { Models.autoSet(context) }
     val autoLangs = remember(changes) { Models.autoLanguages(context) }
+    val canAuto = autoSet.size >= 2
     val list = rememberLazyListState()
     LaunchedEffect(query) { list.scrollToItem(0) }
     Dialog(onDismissRequest = dismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
@@ -66,27 +69,28 @@ internal fun LanguagePicker(selected: Language, auto: Boolean, dismiss: () -> Un
                             }
                             item {
                                 Heading("Auto-detect")
-                                Row(Modifier.fillMaxWidth().clickable(enabled = autoLangs.isNotEmpty()) { onAuto() }
+                                Row(Modifier.fillMaxWidth().clickable(enabled = canAuto) { onAuto() }
                                     .padding(vertical = 8.dp).heightIn(min = 48.dp),
                                     verticalAlignment = Alignment.CenterVertically) {
                                     Column(Modifier.weight(1f).padding(end = 8.dp)) {
                                         Text("Auto-detect language", style = MaterialTheme.typography.bodyLarge)
                                         Text(
-                                            if (autoLangs.isEmpty()) "Add a language below first"
+                                            if (autoLangs.isEmpty()) "Add at least 2 ready languages below first"
+                                            else if (!canAuto) "Add one more ready language below to enable"
                                             else autoLangs.joinToString(" · ") { it.label },
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
-                                    Text(if (auto) "✓ Selected" else "Use auto",
+                                    Text(if (auto && canAuto) "✓ Selected" else "Use auto",
                                         style = MaterialTheme.typography.labelMedium,
-                                        color = if (autoLangs.isNotEmpty()) MaterialTheme.colorScheme.primary
+                                        color = if (canAuto) MaterialTheme.colorScheme.primary
                                         else MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
-                                if (autoLangs.isNotEmpty()) {
+                                if (autoSet.isNotEmpty()) {
                                     Text("Detect among", style = MaterialTheme.typography.labelMedium,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         modifier = Modifier.padding(top = 4.dp, bottom = 2.dp))
-                                    autoLangs.forEach { lang ->
+                                    autoSet.forEach { lang ->
                                         Row(Modifier.fillMaxWidth().clickable {
                                             Models.setAutoLanguage(context, lang, false)
                                         }.heightIn(min = 42.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -96,7 +100,12 @@ internal fun LanguagePicker(selected: Language, auto: Boolean, dismiss: () -> Un
                                             Text(lang.label, style = MaterialTheme.typography.bodyMedium)
                                         }
                                     }
-                                    Text("Choose another language below to add it; picking one turns auto-detect off.",
+                                    Text("Choose another ready language below to add it; picking one turns auto-detect off.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(bottom = 6.dp))
+                                } else {
+                                    Text("Pick two ready languages below to enable automatic detection.",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         modifier = Modifier.padding(bottom = 6.dp))
@@ -130,6 +139,11 @@ internal fun LanguagePicker(selected: Language, auto: Boolean, dismiss: () -> Un
                 TextButton(onClick = {
                     Models.deletePack(context, target.name)
                     verified = verified - target.name
+                    MicService.running.value?.unloadModels()
+                    if (!Models.isReady(context)) {
+                        MicService.setEnabled(context, false)
+                        context.stopService(Intent(context, MicService::class.java))
+                    }
                     confirmDelete = null
                 }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
             },
@@ -151,6 +165,7 @@ private fun ColumnScope.PackManager(context: android.content.Context, verified: 
     val changes by Models.changes.collectAsState()
     val packs = remember(changes) { Models.installedPacks(context) }
     val blocked = remember(changes) { EngineGuard.blockedName(context) }
+    var verifying by remember { mutableStateOf(setOf<String>()) }
     val colors = MaterialTheme.colorScheme
     LazyColumn(Modifier.weight(1f)) {
         item {
@@ -164,17 +179,26 @@ private fun ColumnScope.PackManager(context: android.content.Context, verified: 
                 Text(packTitle(pack), style = MaterialTheme.typography.bodyLarge)
                 Text("${pack.name} · ${Filesize(pack.size)}", style = MaterialTheme.typography.bodySmall,
                     color = colors.onSurfaceVariant)
+                val busy = pack.name in verifying
                 Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(onClick = {
+                        if (busy) return@OutlinedButton
+                        verifying = verifying + pack.name
                         scope.launch {
-                            val ok = withContext(Dispatchers.IO) { Models.verifyPack(context, pack.name) }
-                            onVerified(pack.name, when (ok) {
-                                true -> "Verified ✓"
-                                false -> "Checksum mismatch"
-                                null -> "No checksum recorded"
-                            })
+                            try {
+                                val ok = withContext(Dispatchers.IO) { Models.verifyPack(context, pack.name) }
+                                onVerified(pack.name, when (ok) {
+                                    true -> "Verified ✓"
+                                    false -> "Checksum mismatch"
+                                    null -> "No checksum recorded"
+                                })
+                            } finally {
+                                verifying = verifying - pack.name
+                            }
                         }
-                    }, contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)) { Text("Verify") }
+                    }, enabled = !busy, contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)) {
+                        Text(if (busy) "Verifying…" else "Verify")
+                    }
                     TextButton(onClick = { onDelete(pack) }) {
                         Text("Delete", color = colors.error)
                     }
@@ -200,6 +224,7 @@ private fun ColumnScope.PackManager(context: android.content.Context, verified: 
             }
             OutlinedButton(onClick = {
                 EngineGuard.reset(context)
+                MicService.running.value?.unloadModels()
                 Models.changes.value++
             }, modifier = Modifier.padding(top = 8.dp)) { Text("Reset speech engine") }
         }

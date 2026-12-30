@@ -8,6 +8,7 @@ import java.io.File
 import java.io.IOException
 import java.io.InputStream
 import java.security.DigestInputStream
+import java.security.DigestOutputStream
 import java.security.MessageDigest
 import java.util.zip.GZIPInputStream
 import kotlinx.coroutines.*
@@ -60,6 +61,10 @@ internal object Models {
 
     fun isAuto(context: Context): Boolean = prefs(context).getBoolean("auto", false)
 
+    /** True when the bubble has a usable language path, in fixed mode or with at least one ready auto pack. */
+    fun isReady(context: Context): Boolean =
+        if (isAuto(context)) autoLanguages(context).isNotEmpty() else pack(context).ready
+
     fun select(context: Context, language: Language) {
         val previous = selected(context)
         val prefs = prefs(context)
@@ -78,18 +83,34 @@ internal object Models {
         changes.value++
     }
 
-    /** Languages the user has added that are ready for automatic language detection. */
-    fun autoLanguages(context: Context): List<Language> {
+    /** Explicitly added auto-detect languages whose packs are installed. */
+    fun autoSet(context: Context): List<Language> {
         val set = prefs(context).getStringSet("auto_languages", emptySet()) ?: emptySet()
-        val ready = Language.entries.filter { it.code in set && pack(context, it).ready }
+        return Language.entries.filter { it.code in set && pack(context, it).ready }
+    }
+
+    /** Languages available to automatic detection, falling back to the selected ready pack. */
+    fun autoLanguages(context: Context): List<Language> {
+        val ready = autoSet(context)
         if (ready.isNotEmpty()) return ready
         val fallback = selected(context)
         return if (pack(context, fallback).ready) listOf(fallback) else emptyList()
     }
 
     fun setAuto(context: Context, on: Boolean) {
-        val effective = on && autoLanguages(context).isNotEmpty()
-        prefs(context).edit { putBoolean("auto", effective) }
+        val prefs = prefs(context)
+        val readyAuto = autoSet(context)
+        val effective = on && readyAuto.size >= 2
+        if (effective) {
+            val currentLanguage = selected(context)
+            if (!pack(context, currentLanguage).ready) {
+                val replacement = readyAuto.first()
+                prefs.edit { putString("language", replacement.code) }
+                current.value = replacement
+            }
+            importing.value = null
+        }
+        prefs.edit { putBoolean("auto", effective) }
         currentAuto.value = effective
         changes.value++
     }
@@ -98,7 +119,7 @@ internal object Models {
         val prefs = prefs(context)
         val set = (prefs.getStringSet("auto_languages", emptySet()) ?: emptySet()).toMutableSet()
         if (on) set.add(language.code) else set.remove(language.code)
-        if (set.isEmpty() && isAuto(context)) {
+        if (set.size < 2 && isAuto(context)) {
             prefs.edit { putBoolean("auto", false) }
             currentAuto.value = false
         }
@@ -139,8 +160,8 @@ internal object Models {
         val file = File(pack(context).root, name)
         if (!file.isFile || file.length() == 0L) return false
         val sidecar = File(file.parentFile, "$name.sha256")
-        val expected = (if (sidecar.isFile) sidecar.readText().trim() else null) ?: extractedHashes[name]
-            ?: return null
+        val recorded = if (sidecar.isFile) sidecar.readText().trim().takeIf { it.isNotEmpty() } else null
+        val expected = recorded ?: extractedHashes[name] ?: return null
         return sha256(file) == expected.lowercase()
     }
 
@@ -155,12 +176,16 @@ internal object Models {
             .toSet()
         var selected = selected(app)
         if (!pack(app, selected).ready) {
-            selected = Language.entries.firstOrNull { pack(app, it).ready } ?: selected
+            selected = set.mapNotNull { code ->
+                Language.entries.firstOrNull { it.code == code && pack(app, it).ready }
+            }.firstOrNull()
+                ?: Language.entries.firstOrNull { pack(app, it).ready }
+                ?: selected
         }
         prefs.edit {
             putStringSet("auto_languages", set)
             putString("language", selected.code)
-            if (set.isEmpty()) putBoolean("auto", false)
+            if (set.size < 2) putBoolean("auto", false)
         }
         EngineGuard.reset(app)
         current.value = selected
@@ -280,8 +305,14 @@ internal object Models {
                 }
             }
             if (read != part.bytes) throw IOException("Incomplete file")
-            unpack(archive, output, destination, hash.digest(), part.sha256)
-            File(destination.parentFile, destination.name + ".sha256").writeText(sha256(destination))
+            val extracted = unpack(archive, output, destination, hash.digest(), part.sha256)
+            val sidecar = File(destination.parentFile, destination.name + ".sha256")
+            val sidecarPart = File(destination.parentFile, destination.name + ".sha256.part")
+            sidecarPart.writeText(extracted)
+            if (!sidecarPart.renameTo(sidecar)) {
+                sidecarPart.delete()
+                sidecar.writeText(extracted)
+            }
             return done + part.bytes
         } finally {
             archive.delete()
@@ -289,13 +320,17 @@ internal object Models {
         }
     }
 
-    internal fun unpack(archive: File, output: File, destination: File, digest: ByteArray, expected: String) {
+    internal fun unpack(archive: File, output: File, destination: File, digest: ByteArray, expected: String): String {
         if (digest.joinToString("") { "%02x".format(it) } != expected) throw IOException("Model checksum mismatch")
+        val extracted = MessageDigest.getInstance("SHA-256")
         archive.inputStream().buffered().use { compressed ->
             GZIPInputStream(compressed).use { gzip ->
-                output.outputStream().buffered().use { gzip.copyTo(it, 65536) }
+                DigestOutputStream(output.outputStream().buffered(), extracted).use { out ->
+                    gzip.copyTo(out, 65536)
+                }
             }
         }
         if (output.length() == 0L || !output.renameTo(destination)) throw IOException("Cannot install model")
+        return extracted.digest().joinToString("") { "%02x".format(it) }
     }
 }

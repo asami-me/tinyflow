@@ -115,16 +115,28 @@ JNIEXPORT void METHOD(unload)(JNIEnv *env, jobject obj, jlong handle) {
     tinyasr_free(MODEL);
 }
 
-JNIEXPORT void METHOD(setContext)(JNIEnv *env, jobject obj, jlong handle, jstring context) {
+JNIEXPORT void METHOD(setContext)(JNIEnv *env, jobject obj, jlong handle, jbyteArray context) {
     if (!handle) return;
     if (!context) {
         tinyasr_session_set_context(SESSION, NULL, NULL, NULL, 0);
         return;
     }
-    const char *text = (*env)->GetStringUTFChars(env, context, NULL);
+    jsize n = (*env)->GetArrayLength(env, context);
+    if (n <= 0) {
+        tinyasr_session_set_context(SESSION, NULL, NULL, NULL, 0);
+        return;
+    }
+    // Take UTF-8 bytes directly from Java so supplementary characters (emoji) survive JNI MUTF-8.
+    char *text = malloc((size_t)n + 1);
     if (!text) return;
+    (*env)->GetByteArrayRegion(env, context, 0, n, (jbyte *)text);
+    if ((*env)->ExceptionCheck(env)) {
+        free(text);
+        return;
+    }
+    text[n] = '\0';
     tinyasr_session_set_context(SESSION, text, NULL, NULL, 0);
-    (*env)->ReleaseStringUTFChars(env, context, text);
+    free(text);
 }
 
 static unsigned char *read_all(const char *path, size_t *len) {
@@ -177,29 +189,30 @@ JNIEXPORT jstring METHOD(lidDetect)(JNIEnv *env, jobject obj, jlong handle, jsho
     if (!handle || n <= 0 || !(*env)->GetArrayLength(env, pcm)) return (*env)->NewStringUTF(env, "");
     jsize available = (*env)->GetArrayLength(env, pcm);
     jint count = n < available ? n : available;
+    if (count > 480000) count = 480000; // TinyLID accepts at most 30 s at 16 kHz.
     float *samples = malloc((size_t)count * sizeof(float));
-    jshort *tmp = malloc((size_t)count * sizeof(jshort));
-    if (!samples || !tmp) {
-        free(samples);
-        free(tmp);
+    if (!samples) {
         fail(env, "Out of memory");
         return NULL;
     }
     const char *cand = (*env)->GetStringUTFChars(env, candidates, NULL);
     if (!cand) {
         free(samples);
-        free(tmp);
         return NULL;
     }
-    (*env)->GetShortArrayRegion(env, pcm, 0, count, tmp);
-    if ((*env)->ExceptionCheck(env)) {
-        free(samples);
-        free(tmp);
-        (*env)->ReleaseStringUTFChars(env, candidates, cand);
-        return NULL;
+    jshort chunk[1600];
+    for (jint done = 0; done < count; ) {
+        jint take = count - done;
+        if (take > 1600) take = 1600;
+        (*env)->GetShortArrayRegion(env, pcm, done, take, chunk);
+        if ((*env)->ExceptionCheck(env)) {
+            free(samples);
+            (*env)->ReleaseStringUTFChars(env, candidates, cand);
+            return NULL;
+        }
+        for (jint i = 0; i < take; i++) samples[done + i] = chunk[i] / 32768.0f;
+        done += take;
     }
-    for (jint i = 0; i < count; i++) samples[i] = tmp[i] / 32768.0f;
-    free(tmp);
     char lang[64];
     float p = 0;
     int r = tinylid_detect(LID, samples, (size_t)count, cand, lang, sizeof lang, &p);

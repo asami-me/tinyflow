@@ -8,8 +8,10 @@ import android.graphics.*
 import android.graphics.drawable.GradientDrawable
 import android.os.Handler
 import android.os.Looper
+import android.text.Layout
 import android.text.SpannableStringBuilder
 import android.text.Spanned
+import android.text.StaticLayout
 import android.text.TextUtils
 import android.text.style.ForegroundColorSpan
 import android.view.*
@@ -268,12 +270,41 @@ internal class FloatingBubble(
     }
 
     private fun renderCaption() {
-        val span = SpannableStringBuilder(captionValue)
-        val split = captionCommitted.coerceIn(0, captionValue.length)
+        val source = captionValue
+        if (source.isEmpty()) return
+        val width = (wide - dp(28)).coerceAtLeast(1)
+        var start = 0
+        if (source.length > 320) {
+            start = source.length - 320
+            val space = source.indexOf(' ', start)
+            if (space in start until minOf(source.length, start + 32)) start = space + 1
+        }
+        while (start < source.length && source[start].isWhitespace()) start++
+        var base = start
+        var prefix = if (start > 0) "…" else ""
+        var display = prefix + source.substring(start)
+        fun layoutOf(text: CharSequence) = StaticLayout.Builder
+            .obtain(text, 0, text.length, caption.paint, width)
+            .setAlignment(Layout.Alignment.ALIGN_NORMAL)
+            .setIncludePad(false)
+            .setLineSpacing(0f, 1f)
+            .build()
+        var layout = layoutOf(display)
+        var guard = 0
+        while (layout.lineCount > 2 && guard++ < 3) {
+            val lineStart = layout.getLineStart(layout.lineCount - 2)
+            val from = maxOf(base, base + lineStart - prefix.length)
+            base = from
+            prefix = "…"
+            display = prefix + source.substring(base)
+            layout = layoutOf(display)
+        }
+        val span = SpannableStringBuilder(display)
+        val split = (prefix.length + captionCommitted - base).coerceIn(0, display.length)
         caption.setTextColor(ink)
-        if (split < captionValue.length) {
+        if (split < display.length) {
             val accent = Color.argb(150, Color.red(ink), Color.green(ink), Color.blue(ink))
-            span.setSpan(ForegroundColorSpan(accent), split, captionValue.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            span.setSpan(ForegroundColorSpan(accent), split, display.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
         caption.text = span
     }
@@ -291,32 +322,43 @@ internal class FloatingBubble(
             hideCaption()
             return
         }
-        captionStyle()
         caption.measure(
             View.MeasureSpec.makeMeasureSpec(wide, View.MeasureSpec.EXACTLY),
             View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
-        captionParams.width = wide
-        captionParams.height = caption.measuredHeight.coerceAtLeast(dp(36))
+        val height = caption.measuredHeight.coerceAtLeast(dp(36))
+        val x = params.x.coerceIn(screen.left, (screen.right - wide).coerceAtLeast(screen.left))
+        val above = params.y - captionGap - height
+        val y = if (above >= safeArea.top) above
+            else (params.y + params.height + captionGap).coerceAtMost((screen.bottom - height).coerceAtLeast(safeArea.top))
         if (captionAttached) {
-            positionCaption()
+            val changed = captionParams.width != wide || captionParams.height != height ||
+                captionParams.x != x || captionParams.y != y
+            captionParams.width = wide
+            captionParams.height = height
+            captionParams.x = x
+            captionParams.y = y
+            if (changed) wm.updateViewLayout(caption, captionParams)
         } else {
-            captionParams.x = params.x.coerceIn(screen.left, (screen.right - wide).coerceAtLeast(screen.left))
-            val above = params.y - captionGap - captionParams.height
-            captionParams.y = if (above >= safeArea.top) above
-                else (params.y + params.height + captionGap).coerceAtMost((screen.bottom - captionParams.height).coerceAtLeast(safeArea.top))
+            captionParams.width = wide
+            captionParams.height = height
+            captionParams.x = x
+            captionParams.y = y
             wm.addView(caption, captionParams)
             captionAttached = true
         }
-        caption.visibility = View.VISIBLE
+        if (caption.visibility != View.VISIBLE) caption.visibility = View.VISIBLE
     }
 
     private fun positionCaption() {
         if (!captionAttached) return
         val width = captionParams.width
-        captionParams.x = params.x.coerceIn(screen.left, (screen.right - width).coerceAtLeast(screen.left))
+        val x = params.x.coerceIn(screen.left, (screen.right - width).coerceAtLeast(screen.left))
         val above = params.y - captionGap - captionParams.height
-        captionParams.y = if (above >= safeArea.top) above
+        val y = if (above >= safeArea.top) above
             else (params.y + params.height + captionGap).coerceAtMost((screen.bottom - captionParams.height).coerceAtLeast(safeArea.top))
+        if (x == captionParams.x && y == captionParams.y) return
+        captionParams.x = x
+        captionParams.y = y
         wm.updateViewLayout(caption, captionParams)
     }
 
@@ -394,10 +436,8 @@ internal class FloatingBubble(
             discard.background = capsule(glass)
             meter.background = capsule(glass)
             finishing.background = capsule(glass)
-            if (captionValue.isNotEmpty()) {
-                renderCaption()
-                captionStyle()
-            }
+            captionStyle()
+            if (captionValue.isNotEmpty()) renderCaption()
         }
         (row.background as GradientDrawable).apply {
             cornerRadius = diameter * .28f

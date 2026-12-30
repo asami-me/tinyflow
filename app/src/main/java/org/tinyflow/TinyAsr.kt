@@ -12,7 +12,7 @@ internal object TinyAsr {
     external fun finish(session: Long): ByteArray
     external fun end(session: Long)
     external fun unload(model: Long)
-    external fun setContext(session: Long, context: String)
+    external fun setContext(session: Long, context: ByteArray)
     external fun lidLoad(model: String, vad: String): Long
     external fun lidUnload(lid: Long)
     external fun lidDetect(lid: Long, pcm: ShortArray, count: Int, candidates: String): String
@@ -112,13 +112,14 @@ internal class Decoder(private val pack: Pack) : Closeable {
                    onPartial: (String, Int) -> Unit = { _, _ -> }, onEou: (Float) -> Unit = {}): String {
         check(model != 0L)
         val session = TinyAsr.start(model, pack.language.code)
-        if (context.isNotBlank()) TinyAsr.setContext(session, context)
+        if (context.isNotBlank()) TinyAsr.setContext(session, context.toByteArray(Charsets.UTF_8))
         try {
             val transcript = Transcript()
             var shown = ""
             while (!cancelled()) {
                 val chunk = next() ?: break
-                transcript.accept(TinyAsr.push(session, chunk, chunk.size).decodeToString())
+                val events = TinyAsr.push(session, chunk, chunk.size)
+                if (events.size > 2) transcript.accept(events.decodeToString())
                 val eou = transcript.takeEou()
                 if (eou > EOU_THRESHOLD) onEou(eou)
                 val preview = transcript.preview()

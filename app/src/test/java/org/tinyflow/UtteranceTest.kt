@@ -102,7 +102,27 @@ class UtteranceTest {
     @Test fun fillerRemovalKeepsAmbiguousArabicWords() {
         assertEquals(VoiceAction.Text("يعني إيه؟"), Utterance.process("أمم، يعني إيه؟", true, emptyList()))
         assertEquals(VoiceAction.Text("أنا في الطريق إلى البيت."),
-            Utterance.process("امم أنا في الطريق إلى البيت.", true, emptyList()))
+            Utterance.process("اممم أنا في الطريق إلى البيت.", true, emptyList()))
+        assertEquals(VoiceAction.Text("كأس أمم أفريقيا"),
+            Utterance.process("كأس أمم أفريقيا", true, emptyList()))
+    }
+
+    @Test fun fillerRemovalKeepsTerminalDotfilesAndRealWords() {
+        assertEquals(VoiceAction.Text("cat .env"), Utterance.process("cat .env", true, emptyList(), terminal = true))
+        assertEquals(VoiceAction.Text("cd .."), Utterance.process("cd ..", true, emptyList(), terminal = true))
+        assertEquals(VoiceAction.Text("git add ."), Utterance.process("git add .", true, emptyList(), terminal = true))
+        assertEquals(VoiceAction.Text("vim :wq"), Utterance.process("vim :wq", true, emptyList(), terminal = true))
+        assertEquals(VoiceAction.Text("cat .env"), Utterance.process("cat .env um", true, emptyList(), terminal = true))
+        assertEquals(VoiceAction.Text("5 mm lens"), Utterance.process("5 mm lens", true, emptyList()))
+        assertEquals(VoiceAction.Text("ER diagram"), Utterance.process("ER diagram", true, emptyList()))
+    }
+
+    @Test fun fillerOwnSentenceDoesNotLeaveDoublePunctuation() {
+        assertEquals(VoiceAction.Text("Hello. How are you?"),
+            Utterance.process("Hello. Um. How are you?", true, emptyList()))
+        assertEquals(VoiceAction.Text("Hello. How are you?"),
+            Utterance.process("Hello. uh. how are you?", true, emptyList()))
+        assertEquals(VoiceAction.Text("I think."), Utterance.process("I think um.", true, emptyList()))
     }
 
     @Test fun fillersCanBeDisabledAndLiteralEscapeKeepsFillerWords() {

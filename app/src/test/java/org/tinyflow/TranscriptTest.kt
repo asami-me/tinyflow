@@ -72,7 +72,10 @@ class TranscriptTest {
             val hash = MessageDigest.getInstance("SHA-256").digest(archive.readBytes())
             assertThrows(IOException::class.java) { Models.unpack(archive, tmp, dest, hash, "invalid") }
             assertFalse(dest.exists())
-            Models.unpack(archive, tmp, dest, hash, hash.joinToString("") { "%02x".format(it) })
+            val extracted = Models.unpack(archive, tmp, dest, hash, hash.joinToString("") { "%02x".format(it) })
+            val extractedHash = MessageDigest.getInstance("SHA-256").digest("model".toByteArray())
+                .joinToString("") { "%02x".format(it) }
+            assertEquals(extractedHash, extracted)
             assertEquals("model", dest.readText())
             assertFalse(tmp.exists())
         } finally {

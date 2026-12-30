@@ -1,12 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package org.tinyflow
 
-import android.Manifest
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.InputMethod
 import android.app.KeyguardManager
 import android.content.*
-import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Rect
 import android.hardware.*
@@ -41,7 +39,10 @@ class BubbleService : AccessibilityService() {
     private val main = Handler(Looper.getMainLooper())
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val sensors by lazy { getSystemService(SensorManager::class.java) }
+    private val power by lazy { getSystemService(android.os.PowerManager::class.java) }
+    private val keyguard by lazy { getSystemService(KeyguardManager::class.java) }
     private var shakeListener: SensorEventListener? = null
+    private var lockedAt = 0L
     private val wake = Runnable { resumeBubble() }
 
     private fun snooze() {
@@ -49,16 +50,14 @@ class BubbleService : AccessibilityService() {
         snoozeUntil.value = SystemClock.elapsedRealtime() + 600_000L
     }
 
-    private fun changeSnooze(until: Long) {
-        main.removeCallbacks(wake)
+    private fun unregisterShake() {
         shakeListener?.let { sensors.unregisterListener(it) }
         shakeListener = null
-        if (until == 0L) {
-            schedule()
-            return
-        }
-        hide()
-        main.postDelayed(wake, (until - SystemClock.elapsedRealtime()).coerceAtLeast(0L))
+    }
+
+    private fun registerShake(): Boolean {
+        unregisterShake()
+        val sensor = sensors.getDefaultSensor(Sensor.TYPE_ACCELEROMETER) ?: return false
         val detector = ShakeDetector()
         val listener = object : SensorEventListener {
             override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
@@ -68,9 +67,35 @@ class BubbleService : AccessibilityService() {
                 if (detector.sample(event.timestamp / 1_000_000, v[0], v[1], v[2])) resumeBubble()
             }
         }
-        val sensor = sensors.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
-        val shake = sensor != null && sensors.registerListener(listener, sensor, SensorManager.SENSOR_DELAY_GAME)
+        val shake = sensors.registerListener(listener, sensor, SensorManager.SENSOR_DELAY_UI)
         if (shake) shakeListener = listener
+        return shake
+    }
+
+    /** Wall-clock snooze timer; sensors and timers are paused while the screen is off. */
+    private fun armSnooze(registerSensor: Boolean): Boolean {
+        main.removeCallbacks(wake)
+        unregisterShake()
+        val until = snoozeUntil.value
+        if (until == 0L) return false
+        val remaining = until - SystemClock.elapsedRealtime()
+        if (remaining <= 0L) {
+            resumeBubble()
+            return false
+        }
+        main.postDelayed(wake, remaining)
+        return registerSensor && power.isInteractive && !keyguard.isKeyguardLocked && registerShake()
+    }
+
+    private fun changeSnooze(until: Long) {
+        main.removeCallbacks(wake)
+        unregisterShake()
+        if (until == 0L) {
+            schedule()
+            return
+        }
+        hide()
+        val shake = armSnooze(registerSensor = true)
         toast(if (shake) "TinyFlow snoozed for 10 minutes. Shake to resume."
             else "TinyFlow snoozed for 10 minutes. Open TinyFlow to resume.")
     }
@@ -98,15 +123,43 @@ class BubbleService : AccessibilityService() {
                 clearRecent()
                 clearInserted()
                 hide()
+                lockedAt = SystemClock.elapsedRealtime()
                 main.removeCallbacks(lockOff)
                 main.postDelayed(lockOff, LOCK_OFF_MS)
-            } else {
-                main.removeCallbacks(lockOff)
-                schedule()
+                // Stop sensor polling and sleep-prone timers while the screen is off; resume on screen on.
+                main.removeCallbacks(wake)
+                unregisterShake()
+                return
             }
+            val now = SystemClock.elapsedRealtime()
+            val locked = lockedAt
+            if (locked != 0L && now - locked >= LOCK_OFF_MS) {
+                lockedAt = 0L
+                main.removeCallbacks(lockOff)
+                stopForLock()
+            } else if (intent.action == Intent.ACTION_USER_PRESENT || !keyguard.isKeyguardLocked) {
+                lockedAt = 0L
+                main.removeCallbacks(lockOff)
+            } else if (locked != 0L) {
+                main.removeCallbacks(lockOff)
+                main.postDelayed(lockOff, (LOCK_OFF_MS - (now - locked)).coerceAtLeast(0L))
+            }
+            schedule()
+            if (snoozeUntil.value != 0L) armSnooze(registerSensor = true)
         }
     }
-    private val lockOff = Runnable {
+    private val lockOff: Runnable = Runnable {
+        if (lockedAt == 0L) return@Runnable
+        val remaining = LOCK_OFF_MS - (SystemClock.elapsedRealtime() - lockedAt)
+        if (remaining > 0L) {
+            main.postDelayed(lockOff, remaining)
+            return@Runnable
+        }
+        lockedAt = 0L
+        stopForLock()
+    }
+
+    private fun stopForLock() {
         if (MicService.running.value != null) {
             MicService.setEnabled(this, false)
             stopService(Intent(this, MicService::class.java))
@@ -145,17 +198,11 @@ class BubbleService : AccessibilityService() {
         }
         registerReceiver(screen, IntentFilter().apply {
             addAction(Intent.ACTION_SCREEN_OFF)
+            addAction(Intent.ACTION_SCREEN_ON)
             addAction(Intent.ACTION_USER_PRESENT)
         }, RECEIVER_NOT_EXPORTED)
         connected.value = true
-        if (MicService.enabled(this) &&
-            checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED &&
-            Models.pack(this).ready) {
-            try {
-                startForegroundService(Intent(this, MicService::class.java))
-            } catch (_: RuntimeException) {
-            }
-        }
+        if (MicService.enabled(this)) MicService.start(this)
         scope.launch { snoozeUntil.collect { changeSnooze(it) } }
         scope.launch {
             MicService.running.collect { mic ->
@@ -290,6 +337,17 @@ class BubbleService : AccessibilityService() {
         lastChunk = value.length
     }
 
+    private fun fillersEnabled(): Boolean {
+        if (!VoicePrefs.fillers(this)) return false
+        val languages = if (Models.isAuto(this)) Models.autoLanguages(this) else listOf(Models.selected(this))
+        // Filler tokens are English/Arabic hesitation sounds; do not apply them to other language packs.
+        return languages.any { lang ->
+            val code = lang.code.lowercase()
+            code == "en" || code.startsWith("en-") || code.startsWith("en_") ||
+                code == "ar" || code.startsWith("ar-") || code.startsWith("ar_")
+        }
+    }
+
     private fun insert(text: String) {
         if (!processing) return
         val info = inputMethod?.currentInputEditorInfo
@@ -301,7 +359,7 @@ class BubbleService : AccessibilityService() {
         }
         val terminal = isTerminalLike(info?.inputType ?: 0)
         val action = Utterance.process(text, VoicePrefs.commands(this), VoicePrefs.rules(this), terminal,
-            VoicePrefs.fillers(this))
+            fillersEnabled())
         if (action == null) {
             toast("No speech detected. Try again.")
             return
@@ -404,7 +462,8 @@ class BubbleService : AccessibilityService() {
         message?.let(::toast)
     }
 
-    private fun toast(message: String) = Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
+    private fun toast(message: String) = Toast.makeText(this, message,
+        if (message.length > 45) Toast.LENGTH_LONG else Toast.LENGTH_SHORT).show()
 
     private fun hide() {
         main.removeCallbacks(reveal)
@@ -427,6 +486,7 @@ class BubbleService : AccessibilityService() {
     private fun disconnect() {
         if (bubble == null) return
         connected.value = false
+        lockedAt = 0L
         resumeBubble()
         changeSnooze(0L)
         clearRecent()

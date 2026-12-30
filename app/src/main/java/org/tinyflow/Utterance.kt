@@ -77,14 +77,28 @@ internal class ReplacementRule(private val regex: Regex, private val replacement
 
 internal object Utterance {
     private val trailingPunctuation = Regex("[.?!,;:。？！，；：]+$")
+    private val trailingOtherPunctuation = Regex("[?!,;:。？！，；：]+$")
+    private val trailingWordDots = Regex("(?<=[\\p{L}\\p{N}])\\.+$")
     private val literalPrefix = Regex("^literal\\s+(.+)$", RegexOption.IGNORE_CASE)
     // Conservative hesitation sounds only. Ambiguous discourse words (like "يعني", "طب", "بص", "آه")
     // stay untouched so meaning is never changed; add those as replacement rules if desired.
-    private const val FILLER_TOKEN = "(?:um+|uh+|erm+|er|hmm+|mm+|a+h+|e+h+|[اأإآ]مم+)"
+    private const val LATIN_FILLER = "(?:um+|uh+|erm+|hmm+|a+h+|e+h+)"
+    private const val ARABIC_FILLER = "[اأإآ]ممم+"
+    private const val FILLER_TOKEN = "(?:$LATIN_FILLER|$ARABIC_FILLER)"
+    // Two-meem "أمم" is a real word (nations); allow it only beside a hesitation comma.
+    private const val FILLER_COMMA = "(?:$LATIN_FILLER|[اأإآ]مم+)"
     private const val FILLER_BOUNDARY = "(?<![\\p{L}\\p{N}\\p{M}])"
-    private val fillerFollowedByComma = Regex("$FILLER_BOUNDARY$FILLER_TOKEN\\s*[,،]\\s*", RegexOption.IGNORE_CASE)
-    private val fillerPrecededByComma = Regex("\\s*[,،]\\s*$FILLER_BOUNDARY$FILLER_TOKEN(?![\\p{L}\\p{N}\\p{M}])", RegexOption.IGNORE_CASE)
-    private val fillerToken = Regex("$FILLER_BOUNDARY$FILLER_TOKEN(?![\\p{L}\\p{N}\\p{M}])", RegexOption.IGNORE_CASE)
+    private const val FILLER_END = "(?![\\p{L}\\p{N}\\p{M}])"
+    private val sentencePrefix = Regex("(?:^|[.!?؟…]\\s+)$")
+    private val sentenceWord = Regex("([.!?؟…]\\s+)(\\p{Ll})")
+    private val spaces = Regex("[ \\t]{2,}")
+    private val fillerSentenceStart = Regex("(^|[.!?؟…]\\s+)($FILLER_TOKEN)\\s*[.!?؟]+\\s*",
+        RegexOption.IGNORE_CASE)
+    private val fillerFollowedByComma = Regex("$FILLER_BOUNDARY$FILLER_COMMA\\s*[,،]\\s*", RegexOption.IGNORE_CASE)
+    private val fillerPrecededByComma = Regex("\\s*[,،]\\s*$FILLER_BOUNDARY$FILLER_COMMA$FILLER_END", RegexOption.IGNORE_CASE)
+    private val fillerBeforePunctuation = Regex("\\s*$FILLER_BOUNDARY$FILLER_TOKEN\\s*([.!?;:؟…])",
+        RegexOption.IGNORE_CASE)
+    private val fillerToken = Regex("$FILLER_BOUNDARY$FILLER_TOKEN$FILLER_END", RegexOption.IGNORE_CASE)
 
     fun normalizeForCommand(text: String): String =
         text.trim().replace(trailingPunctuation, "").trim().lowercase()
@@ -100,42 +114,52 @@ internal object Utterance {
         return if (first.isLetterOrDigit() || first in "\"'\u201c\u2018(@#") " " else ""
     }
 
-    /** Lowercase and drop trailing sentence punctuation for terminals and code fields. */
-    fun terminalText(raw: String): String =
-        raw.trim().replace(trailingPunctuation, "").trim().lowercase()
+    /** Lowercase and drop trailing sentence punctuation, keeping command dot tokens like `.` and `..`. */
+    fun terminalText(raw: String): String = raw.trim()
+        .replace(trailingOtherPunctuation, "")
+        .replace(trailingWordDots, "")
+        .replace(trailingOtherPunctuation, "")
+        .trim().lowercase()
 
     /** Drops hesitation sounds and the commas/spaces around them without rewording the rest. */
     fun removeFillers(text: String, capitalize: Boolean = true): String {
         var out = text
-        var previous: String
+        var changed = false
         var guard = 0
         var removedAtSentenceStart = false
-        val sentencePrefix = Regex("(?:^|[.!?؟…]\\s+)$")
         fun track(source: String, index: Int) {
             if (index == 0 || sentencePrefix.containsMatchIn(source.substring(0, index))) {
                 removedAtSentenceStart = true
             }
         }
         do {
-            previous = out
+            val before = out
+            out = fillerSentenceStart.replace(out) { m ->
+                changed = true
+                removedAtSentenceStart = true
+                m.groupValues[1]
+            }
             val a = out
-            out = fillerFollowedByComma.replace(a) { m -> track(a, m.range.first); "" }
+            out = fillerFollowedByComma.replace(a) { m -> track(a, m.range.first); changed = true; "" }
             val b = out
-            out = fillerPrecededByComma.replace(b) { m -> track(b, m.range.first); "" }
+            out = fillerPrecededByComma.replace(b) { m -> track(b, m.range.first); changed = true; "" }
             val c = out
-            out = fillerToken.replace(c) { m -> track(c, m.range.first); "" }
-        } while (out != previous && ++guard < 4)
-        out = out.replace(Regex("[ \\t]{2,}"), " ")
-        out = out.replace(Regex("\\s+([.,!?;:،؛])"), "$1")
-        out = out.replace(Regex("^[\\s.,،;؛:!?…]+"), "").trim()
+            out = fillerBeforePunctuation.replace(c) { m ->
+                track(c, m.range.first); changed = true; m.groupValues[1]
+            }
+            val d = out
+            out = fillerToken.replace(d) { m -> track(d, m.range.first); changed = true; "" }
+        } while (out != before && ++guard < 6)
+        // No filler matched: return the transcript byte-for-byte, including terminals and dotfiles.
+        if (!changed) return text
+        out = spaces.replace(out, " ").trim()
+        if (out.none { it.isLetterOrDigit() }) return ""
         if (capitalize && removedAtSentenceStart) {
             out = out.replaceFirstChar { if (it.isLowerCase()) it.uppercaseChar() else it }
-            out = Regex("([.!?؟…]\\s+)([a-z])").replace(out) { m ->
-                m.groupValues[1] + m.groupValues[2].uppercase()
-            }
+            out = sentenceWord.replace(out) { m -> m.groupValues[1] + m.groupValues[2].uppercase() }
         } else if (capitalize && text.trimStart().firstOrNull()?.isUpperCase() == true &&
             out.firstOrNull()?.isLowerCase() == true) {
-            out = out.replaceFirstChar { it.uppercase() }
+            out = out.replaceFirstChar { it.uppercaseChar() }
         }
         return out
     }

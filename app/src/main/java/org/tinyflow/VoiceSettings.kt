@@ -95,7 +95,7 @@ internal fun VoiceSettings(tick: () -> Unit) {
             }.padding(horizontal = 18.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f).padding(end = 12.dp)) {
                     Text("Remove fillers", style = MaterialTheme.typography.titleMedium)
-                    Text("Drops hesitation sounds such as “um”, “uh”, “erm” and “امم” and cleans nearby commas and spaces. Add other words as replacement rules; meaning is never rewritten.",
+                    Text("Drops hesitation sounds such as “um”, “uh”, “erm” and Arabic “اممم” (or two-meem “امم” beside a pause comma) and cleans nearby commas and spaces. Add other words as replacement rules; meaning is never rewritten.",
                         style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                 }
                 Switch(checked = fillers, onCheckedChange = null)

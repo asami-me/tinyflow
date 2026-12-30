@@ -67,17 +67,21 @@ class MainActivity : ComponentActivity() {
 
     private fun toggle(on: Boolean) {
         val service = Intent(this, MicService::class.java)
-        MicService.setEnabled(this, on)
-        if (!on) stopService(service)
-        else try {
-            startForegroundService(service)
-            val prefs = getPreferences(MODE_PRIVATE)
-            if (!prefs.getBoolean("offeredNotifications", false)) {
-                prefs.edit { putBoolean("offeredNotifications", true) }
-                notifications.launch(Manifest.permission.POST_NOTIFICATIONS)
-            }
-        } catch (_: RuntimeException) {
+        if (!on) {
+            MicService.setEnabled(this, false)
+            stopService(service)
+            return
+        }
+        if (!MicService.start(this)) {
+            MicService.setEnabled(this, false)
             Toast.makeText(this, "Could not start. Check microphone access and try again.", Toast.LENGTH_LONG).show()
+            return
+        }
+        MicService.setEnabled(this, true)
+        val prefs = getPreferences(MODE_PRIVATE)
+        if (!prefs.getBoolean("offeredNotifications", false)) {
+            prefs.edit { putBoolean("offeredNotifications", true) }
+            notifications.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
     }
 
@@ -148,7 +152,7 @@ private fun Home(
         }
     }
     val importingNow = importing?.let { it.error == null } == true
-    val installed = if (auto) autoLangs.isNotEmpty() else pack.ready
+    val installed = remember(changes, autoState, language) { Models.isReady(context) }
     val ready = mic && connected && installed
     var picker by remember { mutableStateOf(false) }
     val current by rememberUpdatedState(language)
