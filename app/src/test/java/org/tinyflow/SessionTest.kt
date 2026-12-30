@@ -53,6 +53,18 @@ class SessionTest {
         assertFalse(test.confirm(initial))
     }
 
+    @Test fun retargetKeepsActiveDictationOnSameEditor() {
+        val test = Session()
+        val moved = initial.copy(generation = 9L, windowId = 7, inputType = 1, fieldId = 42)
+        test.start(initial.copy(inputType = 1, fieldId = 42))
+        assertTrue(test.target!!.sameEditor(moved))
+        assertFalse(test.target!!.sameEditor(moved.copy(fieldId = 43)))
+        assertFalse(test.target!!.sameEditor(moved.copy(app = "other")))
+        test.retarget(moved)
+        assertTrue(test.confirm(moved))
+        assertFalse(test.confirm(initial))
+    }
+
     @Test fun arbitraryDropPointSurvivesSavedFractionRoundTrip() {
         for (left in listOf(0, 79, 143, 257, 321, 348)) {
             for (top in listOf(0, 81, 410, 681, 748)) {

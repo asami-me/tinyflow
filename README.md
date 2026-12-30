@@ -2,7 +2,7 @@
   <img src="docs/images/hero-dark.png" alt="TinyFlow — offline voice dictation for Android" width="100%">
 </p>
 
-# TinyFlow (personal fork) · v0.17.0
+# TinyFlow (personal fork) · v0.17.1
 
 Free, open-source, **100% offline voice dictation for Android** that floats above the keyboard you already use. Forked from [apowaf/TinyFlow](https://github.com/apowaf/TinyFlow) (GPL-3.0-or-later), powered by [TinyASR](https://github.com/dkaraush/tinyasr).
 
@@ -19,6 +19,7 @@ Free, open-source, **100% offline voice dictation for Android** that floats abov
 | **Auto-detect language** | Pick languages in **Change** and turn on **Auto-detect** for English + Arabic (Egypt) or any other imported packs. TinyLID identifies the spoken language from the first ~1.5 s of speech and TinyASR switches model before decoding; the same language handles the whole utterance. |
 | **Context words** | Add names, commands and jargon in **Voice → Context words**; TinyASR biases its decoding toward them (e.g. `git status`, `ssh`, hostnames). |
 | **Take your time** | Recording stays open while you pause to think; tap **✓** when you finish. Optional **Finish after long pause** waits 6 s of silence and is off by default. Hold-to-talk still finishes on release. |
+| **Foldable-friendly** | Unfold/fold or rotate while dictating: the active session, bubble and live caption move to the new display without losing your recording, and the test-field draft survives activity recreation. |
 | **Remove fillers** | Conservative on-device cleanup drops hesitation sounds (“um”, “uh”, “erm”, “اممم”, and two-meem “امم” beside a pause comma) and nearby commas/spaces without rewording; English/Arabic only, so other language packs are untouched. Ambiguous Arabic words like “يعني” stay unless you add a replacement rule. Toggle in **Voice**. |
 | **Pack manager** | **Change → Packs** lists imported packs with Verify (SHA-256), Delete, and **Reset speech engine** recovery after a bad crash. |
 | **Live captions** | While recording, a two-tone caption above the bubble shows finalized words in normal ink and in-progress guesses in accent colour. On long dictations it follows the newest two lines instead of freezing on the first words. |
@@ -28,7 +29,7 @@ Free, open-source, **100% offline voice dictation for Android** that floats abov
 | **Lean always-ready** | Quick Settings tile toggles the bubble from anywhere; the ASR model unloads after 5 minutes idle and the bubble turns itself off after 30 minutes with the screen locked. |
 | **Faster inference** | Native glue pins the inference thread to the phone's fastest cores and sizes TinyASR worker threads to that cluster (up to 4), with 16 KB page alignment. |
 | **Own release build** | R8 minification, resource shrinking, non-debuggable release signed with your own keystore via untracked `keystore.properties`; ~10 MB APK. |
-| **Local CI + tests** | `./scripts/ci.sh` gate (tests, lint, androidTest compile, debug + release APK verification) and 46 JVM tests: manifest privacy, bundled asset hashes, live-preview, end-of-turn, spacing, filler removal, terminal-mode and command/replacement units. |
+| **Local CI + tests** | `./scripts/ci.sh` gate (tests, lint, androidTest compile, debug + release APK verification) and 47 JVM tests: manifest privacy, bundled asset hashes, live-preview, end-of-turn, spacing, filler removal, terminal-mode and command/replacement units. |
 
 Inspired by ideas from [Lysan](https://github.com/jimskin03/lysan) / Kõnele (zero-INTERNET import flow, Kõnele-style voice commands, live captions). See [NOTICE](NOTICE).
 

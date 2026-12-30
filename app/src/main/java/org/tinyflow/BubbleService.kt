@@ -13,6 +13,7 @@ import android.os.Handler
 import android.os.Looper
 import android.view.Choreographer
 import android.view.KeyEvent
+import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityWindowInfo
 import android.view.inputmethod.EditorInfo
@@ -30,6 +31,9 @@ class BubbleService : AccessibilityService() {
         private val expiry = Handler(Looper.getMainLooper())
         private val forget = Runnable { recent.value = null }
         private const val LOCK_OFF_MS = 30 * 60_000L
+        private const val CONFIG_GRACE_MS = 3500L
+        private const val EDITOR_GRACE_MS = 800L
+        private const val REBIND_GRACE_MS = 2500L
         fun clearRecent() {
             expiry.removeCallbacks(forget)
             recent.value = null
@@ -40,6 +44,7 @@ class BubbleService : AccessibilityService() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val sensors by lazy { getSystemService(SensorManager::class.java) }
     private val power by lazy { getSystemService(android.os.PowerManager::class.java) }
+    private val windowsManager by lazy { getSystemService(WindowManager::class.java) }
     private val keyguard by lazy { getSystemService(KeyguardManager::class.java) }
     private var shakeListener: SensorEventListener? = null
     private var lockedAt = 0L
@@ -102,6 +107,11 @@ class BubbleService : AccessibilityService() {
 
     private val session = Session()
     private var generation = 0L
+    private var reconfiguring = false
+    private var pendingEditorChange = false
+    private var sessionWidth = 0
+    private var sessionHeight = 0
+    private var rebindUntil = 0L
     private var pressedEditor: Target? = null
     private var bubble: FloatingBubble? = null
     private var sounds: InteractionSounds? = null
@@ -180,9 +190,19 @@ class BubbleService : AccessibilityService() {
 
     private fun editorChanged() {
         generation++
-        clearInserted()
         bubble?.resetTouch()
-        if (session.active) cancelDictation()
+        if (session.active) {
+            // Fold/unfold restarts the IME and bumps the generation/window id. Keep the session
+            // alive briefly; update() rebinds it if the same logical field comes back.
+            pendingEditorChange = true
+            if (!reconfiguring) {
+                main.removeCallbacks(editorSettle)
+                main.postDelayed(editorSettle, EDITOR_GRACE_MS)
+            }
+            schedule()
+            return
+        }
+        clearInserted()
         schedule()
     }
 
@@ -250,7 +270,8 @@ class BubbleService : AccessibilityService() {
             ?: return null
         ime.getBoundsInScreen(keyboard)
         if (keyboard.isEmpty) return null
-        return Target(generation, app.id, editor.packageName ?: return null)
+        return Target(generation, app.id, editor.packageName ?: return null,
+            editor.inputType, editor.fieldId, app.displayId)
     }
 
     private var openingTop = -1
@@ -259,9 +280,36 @@ class BubbleService : AccessibilityService() {
     private val settle = Runnable {
         if (shown && target() != null) bubble?.show(keyboard.top)
     }
+    private val retry: Runnable = Runnable { schedule() }
+    private val rebindCheck: Runnable = Runnable {
+        rebindUntil = 0L
+        if (session.active && pendingEditorChange && !reconfiguring) {
+            val current = target()
+            val original = session.target
+            if (current != null && original != null && original.sameEditor(current)) {
+                finishRebind(current)
+                update()
+            } else {
+                clearInserted()
+                cancelDictation("Editor changed. Nothing inserted.")
+                schedule()
+            }
+            return@Runnable
+        }
+        if (session.active && target() == null) {
+            clearInserted()
+            cancelDictation("Editor changed. Nothing inserted.")
+            return@Runnable
+        }
+        schedule()
+    }
     private val reveal = Runnable {
-        if (target() == null) hide()
-        else {
+        if (target() == null) {
+            if (session.active && settling()) {
+                main.removeCallbacks(retry)
+                main.postDelayed(retry, 120L)
+            } else hide()
+        } else {
             shown = true
             bubble?.show(keyboard.top)
             main.postDelayed(settle, 220L)
@@ -269,11 +317,110 @@ class BubbleService : AccessibilityService() {
         }
     }
 
+    private val editorSettle: Runnable = Runnable {
+        if (!pendingEditorChange || reconfiguring || !session.active) return@Runnable
+        val grace = rebindUntil - SystemClock.elapsedRealtime()
+        if (grace > 0L) {
+            main.removeCallbacks(editorSettle)
+            main.postDelayed(editorSettle, grace + 50L)
+            return@Runnable
+        }
+        clearInserted()
+        cancelDictation()
+        schedule()
+    }
+
+    private val configSettle: Runnable = Runnable {
+        if (!session.active || !(reconfiguring || pendingEditorChange)) return@Runnable
+        val current = target()
+        val original = session.target
+        if (current != null && original != null && original.sameEditor(current)) {
+            finishRebind(current)
+            update()
+        } else {
+            clearInserted()
+            cancelDictation("Editor changed. Nothing inserted.")
+            schedule()
+        }
+    }
+
+    private fun rebindGrace(): Boolean =
+        rebindUntil != 0L && SystemClock.elapsedRealtime() < rebindUntil
+
+    private fun settling(): Boolean = reconfiguring || pendingEditorChange || rebindGrace()
+
+    private fun canRetarget(): Boolean = reconfiguring || rebindGrace()
+
+    private fun displayChanged(): Boolean {
+        val b = windowsManager.currentWindowMetrics.bounds
+        return sessionWidth != 0 && (b.width() != sessionWidth || b.height() != sessionHeight)
+    }
+
+    private fun rememberDisplay() {
+        val b = windowsManager.currentWindowMetrics.bounds
+        sessionWidth = b.width()
+        sessionHeight = b.height()
+    }
+
+    private fun enterReconfig() {
+        rememberDisplay()
+        reconfiguring = true
+        pendingEditorChange = false
+        main.removeCallbacks(editorSettle)
+        main.removeCallbacks(configSettle)
+        main.removeCallbacks(retry)
+        main.postDelayed(configSettle, CONFIG_GRACE_MS)
+        main.removeCallbacks(reveal)
+        main.removeCallbacks(settle)
+        openingTop = -1
+        shown = false
+        bubble?.hide()
+        bubble?.resetBounds()
+    }
+
+    private fun finishRebind(current: Target) {
+        session.retarget(current)
+        rememberDisplay()
+        reconfiguring = false
+        pendingEditorChange = false
+        rebindUntil = SystemClock.elapsedRealtime() + REBIND_GRACE_MS
+        main.removeCallbacks(configSettle)
+        main.removeCallbacks(editorSettle)
+        main.removeCallbacks(retry)
+        main.removeCallbacks(rebindCheck)
+        main.postDelayed(rebindCheck, REBIND_GRACE_MS)
+    }
+
     private fun update() {
-        val current = target() ?: return hide()
-        val wasActive = session.active
-        session.refresh(current)
-        if (wasActive && !session.active) cancelDictation()
+        if (session.active && displayChanged()) enterReconfig()
+        val current = target()
+        if (current == null) {
+            if (session.active && settling()) {
+                main.removeCallbacks(retry)
+                main.postDelayed(retry, 120L)
+                return
+            }
+            return hide()
+        }
+        if (session.active) {
+            val original = session.target
+            if (original != current) {
+                val movedDisplay = original != null && original.sameEditor(current) &&
+                    (original.displayId != current.displayId || displayChanged())
+                if (movedDisplay && !canRetarget()) enterReconfig()
+                if (canRetarget() && original != null && original.sameEditor(current)) {
+                    finishRebind(current)
+                } else {
+                    clearInserted()
+                    cancelDictation()
+                    return
+                }
+            } else if (reconfiguring || pendingEditorChange) {
+                finishRebind(current)
+            }
+        } else {
+            session.refresh(current)
+        }
         // Coalesce changing IME bounds while opening, without restarting on unrelated events.
         if (!shown && openingTop != keyboard.top) {
             openingTop = keyboard.top
@@ -299,7 +446,15 @@ class BubbleService : AccessibilityService() {
         val current = target() ?: return hide()
         if (pressedEditor != null && pressedEditor != current) return discardPrime()
         pressedEditor = null
+        reconfiguring = false
+        pendingEditorChange = false
+        rebindUntil = 0L
+        main.removeCallbacks(configSettle)
+        main.removeCallbacks(editorSettle)
+        main.removeCallbacks(retry)
+        main.removeCallbacks(rebindCheck)
         session.start(current)
+        rememberDisplay()
         timedOut = false
         clearRecent()
         bubble?.listening(true)
@@ -455,6 +610,14 @@ class BubbleService : AccessibilityService() {
 
     private fun cancelDictation(message: String? = null) {
         main.removeCallbacks(timeout)
+        main.removeCallbacks(configSettle)
+        main.removeCallbacks(editorSettle)
+        main.removeCallbacks(retry)
+        main.removeCallbacks(rebindCheck)
+        if (pendingEditorChange && !canRetarget()) clearInserted()
+        reconfiguring = false
+        pendingEditorChange = false
+        rebindUntil = 0L
         session.cancel()
         processing = false
         MicService.running.value?.cancel()
@@ -476,7 +639,7 @@ class BubbleService : AccessibilityService() {
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
-        hide()
+        if (session.active) enterReconfig() else hide()
         bubble?.resetBounds()
         schedule()
     }
