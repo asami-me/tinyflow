@@ -286,7 +286,7 @@ private fun Home(
                 Spacer(Modifier.height(8.dp))
                 Text(when {
                     snoozed -> "The bubble will return automatically. Shake your phone to wake it on supported devices."
-                    enabled -> "Hold to talk. Release to insert or drag down to × to cancel. For hands-free recording, tap once or slide inward during a hold until you feel a tick, then release."
+                    enabled -> "Hold to talk. Release to insert or drag down to × to cancel. For hands-free, tap once or slide inward during a hold until you feel a tick, take your time, then tap ✓ when you're done."
                     ready -> "Use your usual keyboard. Hold the bubble to talk or tap once for hands-free dictation."
                     else -> "Choose a language and allow access to dictate in your apps."
                 },

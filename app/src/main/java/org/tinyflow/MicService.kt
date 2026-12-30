@@ -53,7 +53,9 @@ class MicService : Service(), DictationController {
         private const val DETECT_FIRST = 16000 * 3 / 2
         private const val DETECT_STEP = 8000
         private const val DETECT_MAX = 16000 * 5
-        private const val AUTO_SILENCE = 16000 * 3 / 2
+        private const val DETECT_ACCEPT = 0.5f
+        private const val DETECT_WAIT = 16000 * 4
+        private const val AUTO_SILENCE = 16000 * 6
         private const val SPEECH_RMS = 450.0
         private const val SPEECH_MIN = 1600
 
@@ -112,14 +114,15 @@ class MicService : Service(), DictationController {
         return decoder!!
     }
 
-    private fun detectLanguage(app: Context, parts: List<ShortArray>, total: Int, languages: List<Language>): Language? {
+    private fun detectLanguage(app: Context, parts: List<ShortArray>, total: Int,
+                               languages: List<Language>): Pair<Language?, Float> {
         val first = Models.pack(app, languages.first())
         Models.ensureRuntime(app, first.root)
         if (lid == 0L) {
             lid = runCatching {
                 TinyAsr.lidLoad(File(first.root, Models.lid.name).path, File(first.root, Models.vad.name).path)
             }.onFailure { Log.w("TinyFlow", "lidLoad failed", it) }.getOrDefault(0L)
-            if (lid == 0L) return null
+            if (lid == 0L) return null to 0f
         }
         val pcm = ShortArray(total)
         var offset = 0
@@ -133,7 +136,9 @@ class MicService : Service(), DictationController {
             .onFailure { Log.w("TinyFlow", "lidDetect failed", it) }
             .getOrDefault("")
         val code = detected.substringBefore('|').trim()
-        return languages.firstOrNull { it.code.equals(code, ignoreCase = true) }
+        val score = detected.substringAfter('|', "").toFloatOrNull() ?: 0f
+        val match = languages.firstOrNull { it.code.equals(code, ignoreCase = true) }
+        return match to score
     }
 
     private fun scheduleUnload() {
@@ -287,8 +292,11 @@ class MicService : Service(), DictationController {
                     var ended = false
                     var nextCheck = DETECT_FIRST
                     var chosen: Language? = null
-                    // Keep a rolling window so waiting silently before speaking does not waste memory
-                    // or commit to a fallback language before any speech is heard.
+                    var bestLang: Language? = null
+                    var bestScore = -1f
+                    var speechAt = -1
+                    // Keep a rolling window only until speech is first detected; after that keep the full
+                    // utterance so thinking pauses do not drop earlier words before the language is chosen.
                     while (generation == id) {
                         val chunk = stream.frames.take()
                         if (chunk === stream.eos) {
@@ -298,18 +306,31 @@ class MicService : Service(), DictationController {
                         buffered.add(chunk)
                         total += chunk.size
                         consumed += chunk.size
-                        while (buffered.size > 1 && total > DETECT_MAX) {
-                            total -= buffered.removeAt(0).size
+                        if (speechAt < 0) {
+                            while (buffered.size > 1 && total > DETECT_MAX) {
+                                total -= buffered.removeAt(0).size
+                            }
                         }
                         if (consumed >= nextCheck) {
-                            chosen = detectLanguage(app, buffered, total, autoLanguages)
-                            if (chosen != null) break
+                            val (lang, score) = detectLanguage(app, buffered, total, autoLanguages)
+                            if (lang != null && score > bestScore) {
+                                bestLang = lang
+                                bestScore = score
+                            }
+                            if (lang != null && speechAt < 0) speechAt = consumed
+                            if (bestLang != null && (bestScore >= DETECT_ACCEPT ||
+                                    (speechAt >= 0 && consumed - speechAt >= DETECT_WAIT))) {
+                                chosen = bestLang
+                                break
+                            }
                             nextCheck = consumed + DETECT_STEP
                         }
                     }
                     if (generation != id) return@execute
                     if (chosen == null && total > 0) {
-                        chosen = detectLanguage(app, buffered, total, autoLanguages)
+                        val (lang, score) = detectLanguage(app, buffered, total, autoLanguages)
+                        if (lang != null && score > bestScore) bestLang = lang
+                        chosen = bestLang ?: lang
                     }
                     language = chosen ?: fixed
                     val iterator = buffered.iterator()
@@ -355,6 +376,8 @@ class MicService : Service(), DictationController {
                 }
                 var shown = ""
                 var postedAt = 0L
+                // Auto-finish waits for a long silence (6 s) instead of the model's short end-of-turn pause,
+                // so pauses to think do not cut the speaker off.
                 val text = engine.transcribe(source, { generation != id }, context,
                     onPartial = { preview, committed ->
                         // Live captions are a preview only; throttle UI updates to about 10 per second.
@@ -364,8 +387,7 @@ class MicService : Service(), DictationController {
                             postedAt = now
                             main.post { if (id == generation) partial(preview, committed) }
                         }
-                    },
-                    onEou = { main.post { if (id == generation) onEou() } })
+                    })
                 EngineGuard.success(app)
                 main.post { if (id == generation) result(text) }
                 main.post { if (id == generation) scheduleUnload() }

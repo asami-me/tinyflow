@@ -300,7 +300,8 @@ class BubbleService : AccessibilityService() {
             return
         }
         val terminal = isTerminalLike(info?.inputType ?: 0)
-        val action = Utterance.process(text, VoicePrefs.commands(this), VoicePrefs.rules(this), terminal)
+        val action = Utterance.process(text, VoicePrefs.commands(this), VoicePrefs.rules(this), terminal,
+            VoicePrefs.fillers(this))
         if (action == null) {
             toast("No speech detected. Try again.")
             return

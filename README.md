@@ -2,7 +2,7 @@
   <img src="docs/images/hero-dark.png" alt="TinyFlow — offline voice dictation for Android" width="100%">
 </p>
 
-# TinyFlow (personal fork) · v0.15.0
+# TinyFlow (personal fork) · v0.16.0
 
 Free, open-source, **100% offline voice dictation for Android** that floats above the keyboard you already use. Forked from [apowaf/TinyFlow](https://github.com/apowaf/TinyFlow) (GPL-3.0-or-later), powered by [TinyASR](https://github.com/dkaraush/tinyasr).
 
@@ -18,7 +18,8 @@ Free, open-source, **100% offline voice dictation for Android** that floats abov
 | **Zero-setup runtime models** | Silero VAD, TinyPar and TinyLID are bundled and verified on import (~7 MB), so only one language pack file is needed. |
 | **Auto-detect language** | Pick languages in **Change** and turn on **Auto-detect** for English + Arabic (Egypt) or any other imported packs. TinyLID identifies the spoken language from the first ~1.5 s of speech and TinyASR switches model before decoding; the same language handles the whole utterance. |
 | **Context words** | Add names, commands and jargon in **Voice → Context words**; TinyASR biases its decoding toward them (e.g. `git status`, `ssh`, hostnames). |
-| **Finish on pause** | Hands-free recording inserts automatically when the sentence ends (TinyASR end-of-turn head, with a 1.5 s silence fallback for models without one). Hold-to-talk still waits for release. Toggle in **Voice**. |
+| **Take your time** | Recording stays open while you pause to think; tap **✓** when you finish. Optional **Finish after long pause** waits 6 s of silence and is off by default. Hold-to-talk still finishes on release. |
+| **Remove fillers** | Conservative on-device cleanup drops hesitation sounds (“um”, “uh”, “erm”, “امم”) and nearby commas/spaces without rewording; ambiguous Arabic words like “يعني” stay unless you add a replacement rule. Toggle in **Voice**. |
 | **Pack manager** | **Change → Packs** lists imported packs with Verify (SHA-256), Delete, and **Reset speech engine** recovery after a bad crash. |
 | **Live captions** | While recording, a two-tone caption above the bubble shows finalized words in normal ink and in-progress guesses in accent colour. |
 | **Voice editing commands** | Whole-utterance commands: “new line”, “new paragraph”, “delete that”, “delete word”, “backspace”, “clear all”, “select all”, “copy”, “cut”, “paste”, “press enter”, “period”, “comma”, “question mark”, “exclamation mark”, and “literal …” escape. |
@@ -27,7 +28,7 @@ Free, open-source, **100% offline voice dictation for Android** that floats abov
 | **Lean always-ready** | Quick Settings tile toggles the bubble from anywhere; the ASR model unloads after 5 minutes idle and the bubble turns itself off after 30 minutes with the screen locked. |
 | **Faster inference** | Native glue pins the inference thread to the phone's fastest cores and sizes TinyASR worker threads to that cluster (up to 4), with 16 KB page alignment. |
 | **Own release build** | R8 minification, resource shrinking, non-debuggable release signed with your own keystore via untracked `keystore.properties`; ~10 MB APK. |
-| **Local CI + tests** | `./scripts/ci.sh` gate (tests, lint, debug + release APK verification) and 40 JVM tests: manifest privacy, bundled asset hashes, live-preview, end-of-turn, spacing, terminal-mode and command/replacement units. |
+| **Local CI + tests** | `./scripts/ci.sh` gate (tests, lint, debug + release APK verification) and 44 JVM tests: manifest privacy, bundled asset hashes, live-preview, end-of-turn, spacing, filler removal, terminal-mode and command/replacement units. |
 
 Inspired by ideas from [Lysan](https://github.com/jimskin03/lysan) / Kõnele (zero-INTERNET import flow, Kõnele-style voice commands, live captions). See [NOTICE](NOTICE).
 
@@ -52,7 +53,7 @@ Language packs are shared across languages that use the same model (e.g. English
 | Goal | Gesture |
 | :--- | :--- |
 | **Hold to talk** | Press and hold (~170 ms), speak, release to insert at the cursor |
-| **Hands-free** | Tap the bubble once — or slide inward toward the double arrow while holding — speak, and it inserts when you pause (or tap **✓** / **×** anytime) |
+| **Hands-free** | Tap the bubble once — or slide inward toward the double arrow while holding — speak at your own pace, then tap **✓** to insert or **×** to discard (optional Finish after long pause in **Voice**) |
 | **Cancel while holding** | Drag down to the red **×** and release when it snaps in |
 | **Reposition** | Drag right away to move it; it lifts above the keyboard and remembers its spot |
 | **10-minute snooze** | Drop the idle bubble on the bottom-centre sleep icon; shake or tap **Resume now** to wake |
@@ -63,7 +64,7 @@ Commands work when the **entire utterance** is the command (case-insensitive, tr
 
 **Terminals and code fields:** when the focused field disables keyboard suggestions (Termius does), TinyFlow lowercases the transcript, strips trailing sentence punctuation, and sends “press enter” as a hardware Enter key so commands run. Recognition itself still comes from the same offline model, and replacement rules run after the terminal cleanup so you can map misheard words (e.g. `get status => git status`).
 
-**Auto-finish:** with **Finish on pause** on (default), hands-free recording finishes when the end-of-turn model hears the sentence end, or after 1.5 s of silence when a pack has no end-of-turn head (the Arabic pack). Hold-to-talk always finishes on release. Turn it off in **Voice** if you prefer to tap ✓ manually.
+**Take your time:** hands-free recording does not finish when you pause to think. Tap **✓** when you're done (hold-to-talk still finishes on release). **Finish after long pause** in **Voice** is off by default; when enabled it waits 6 seconds of silence before inserting. **Remove fillers** (on by default) drops hesitation sounds such as “um”, “uh”, “erm” and “امم”, with the commas/spaces around them, without rewriting the rest. Ambiguous Arabic discourse words like “يعني”, “طب” or “بص” are left alone; add them as replacement rules if you want them removed.
 
 **Spacing:** consecutive dictations into the same field get a space when the previous inserted text did not end with whitespace and the new text starts with a letter, digit or quote; TinyFlow uses only its own insertion history, never the editor contents.
 

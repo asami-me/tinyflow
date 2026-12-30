@@ -51,7 +51,7 @@ The Gradle task `compileTinyAsr` (invoked before `preBuild`) sparse-checks out t
 ./gradlew :app:testDebugUnitTest :app:lintDebug
 ```
 
-Covers editor eligibility, single-use sessions, gesture state machine, edge snapping & free placement, Unicode & paragraph replacement, live partial previews, end-of-turn event handling, smart spacing, terminal-mode cleanup, spoken commands and replacement rules, shake detection, language catalog integrity, bundled asset hashes, model checksum verification, and a manifest privacy test that fails if `INTERNET` is ever declared.
+Covers editor eligibility, single-use sessions, gesture state machine, edge snapping & free placement, Unicode & paragraph replacement, live partial previews, end-of-turn event handling, filler removal, smart spacing, terminal-mode cleanup, spoken commands and replacement rules, shake detection, language catalog integrity, bundled asset hashes, model checksum verification, and a manifest privacy test that fails if `INTERNET` is ever declared.
 
 ### On-Device Instrumentation Tests (ARM64 Android 13+)
 

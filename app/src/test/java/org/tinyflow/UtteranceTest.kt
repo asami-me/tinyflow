@@ -85,4 +85,35 @@ class UtteranceTest {
         assertEquals("", Utterance.spacingBefore("Hello.", "."))
         assertEquals("", Utterance.spacingBefore("Hello.", ""))
     }
+
+    @Test fun fillersAreRemovedWithoutRewording() {
+        assertEquals(VoiceAction.Text("I think, we should go."),
+            Utterance.process("Um, I think, uh, we should go.", true, emptyList()))
+        assertEquals(VoiceAction.Text("We should go."), Utterance.process("We should go, um.", true, emptyList()))
+        assertEquals(VoiceAction.Text("I think we should go"),
+            Utterance.process("I think um we should go", true, emptyList()))
+        assertEquals(VoiceAction.Text("Let's go."), Utterance.process("Um, let's go.", true, emptyList()))
+        assertEquals(VoiceAction.Text("I think, we should go."),
+            Utterance.process("I think, um, uh, we should go.", true, emptyList()))
+        assertEquals(VoiceAction.Text("I think. We should ship it tomorrow."),
+            Utterance.process("I think. Ah, we should ship it tomorrow.", true, emptyList()))
+    }
+
+    @Test fun fillerRemovalKeepsAmbiguousArabicWords() {
+        assertEquals(VoiceAction.Text("يعني إيه؟"), Utterance.process("أمم، يعني إيه؟", true, emptyList()))
+        assertEquals(VoiceAction.Text("أنا في الطريق إلى البيت."),
+            Utterance.process("امم أنا في الطريق إلى البيت.", true, emptyList()))
+    }
+
+    @Test fun fillersCanBeDisabledAndLiteralEscapeKeepsFillerWords() {
+        assertEquals(VoiceAction.Text("Um, hello."),
+            Utterance.process("Um, hello.", true, emptyList(), fillers = false))
+        assertEquals(VoiceAction.Text("um"), Utterance.process("literal um", true, emptyList()))
+        assertNull(Utterance.process("um, uh.", true, emptyList()))
+    }
+
+    @Test fun terminalModeStripsFillersAndKeepsLowercase() {
+        assertEquals(VoiceAction.Text("echo hello world"),
+            Utterance.process("Um, Echo Hello world...", true, emptyList(), terminal = true))
+    }
 }

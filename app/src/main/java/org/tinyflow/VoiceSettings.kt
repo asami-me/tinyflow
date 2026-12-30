@@ -35,13 +35,14 @@ internal fun VoiceSettings(tick: () -> Unit) {
     val prefs = remember(context) { context.getSharedPreferences("voice", Context.MODE_PRIVATE) }
     var commands by rememberSaveable { mutableStateOf(VoicePrefs.commands(context)) }
     var autoFinish by rememberSaveable { mutableStateOf(VoicePrefs.autoFinish(context)) }
+    var fillers by rememberSaveable { mutableStateOf(VoicePrefs.fillers(context)) }
     var contextWords by rememberSaveable { mutableStateOf(VoicePrefs.context(context)) }
     var rules by rememberSaveable { mutableStateOf(VoicePrefs.replacements(context)) }
     val colors = MaterialTheme.colorScheme
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Text("Voice editing", style = MaterialTheme.typography.headlineSmall)
-        Text("Punctuation, capitalization and paragraphs already come from TinyPar on the device. In terminals and code fields that disable suggestions, text is lowercased and trailing punctuation is dropped. The rules below run on the final transcript before it is inserted.",
+        Text("Punctuation, capitalization and paragraphs already come from TinyPar on the device. Hesitation sounds are removed without rewording the rest. In terminals and code fields that disable suggestions, text is lowercased and trailing punctuation is dropped. The rules below run on the final transcript before it is inserted.",
             color = colors.onSurfaceVariant)
         Surface(shape = RoundedCornerShape(22.dp)) {
             Row(Modifier.fillMaxWidth().toggleable(commands, role = Role.Switch) {
@@ -79,11 +80,25 @@ internal fun VoiceSettings(tick: () -> Unit) {
                 if (it) tick()
             }.padding(horizontal = 18.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f).padding(end = 12.dp)) {
-                    Text("Finish on pause", style = MaterialTheme.typography.titleMedium)
-                    Text("Hands-free recording inserts when the sentence ends. Hold-to-talk still finishes on release.",
+                    Text("Finish after long pause", style = MaterialTheme.typography.titleMedium)
+                    Text("Off by default: tap ✓ when you finish, so pauses to think never cut you off. When on, hands-free recording inserts after 6 seconds of silence. Hold-to-talk still finishes on release.",
                         style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                 }
                 Switch(checked = autoFinish, onCheckedChange = null)
+            }
+        }
+        Surface(shape = RoundedCornerShape(22.dp)) {
+            Row(Modifier.fillMaxWidth().toggleable(fillers, role = Role.Switch) {
+                fillers = it
+                prefs.edit { putBoolean(VoicePrefs.FILLERS, it) }
+                if (it) tick()
+            }.padding(horizontal = 18.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f).padding(end = 12.dp)) {
+                    Text("Remove fillers", style = MaterialTheme.typography.titleMedium)
+                    Text("Drops hesitation sounds such as “um”, “uh”, “erm” and “امم” and cleans nearby commas and spaces. Add other words as replacement rules; meaning is never rewritten.",
+                        style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                }
+                Switch(checked = fillers, onCheckedChange = null)
             }
         }
         Surface(shape = RoundedCornerShape(22.dp)) {
@@ -110,7 +125,7 @@ internal fun VoiceSettings(tick: () -> Unit) {
                     rules = it
                     prefs.edit { putString(VoicePrefs.REPLACEMENTS, it) }
                 }, Modifier.fillMaxWidth().padding(top = 10.dp), minLines = 4,
-                    placeholder = { Text("gonna => going to\nre:\\b(um|uh|erm)\\b\\s* => ") },
+                    placeholder = { Text("gonna => going to\nre:\\b(you know|I mean)\\b,?\\s* => ") },
                     shape = RoundedCornerShape(18.dp))
             }
         }

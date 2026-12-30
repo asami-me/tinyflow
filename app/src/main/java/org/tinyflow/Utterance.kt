@@ -4,9 +4,9 @@ package org.tinyflow
 import android.content.Context
 
 /**
- * Final transcript post-processing: user replacements first, then whole-utterance editing commands.
- * Inspired by Kõnele's voice editing model (via Lysan, Apache-2.0/GPL-3.0); TinyFlow keeps it as a small,
- * pure pipeline so later stages (for example an optional on-device LLM cleanup pass) can plug in here.
+ * Final transcript post-processing: user replacements, conservative filler cleanup, then whole-utterance
+ * editing commands. Inspired by Kõnele's voice editing model (via Lysan, Apache-2.0/GPL-3.0); TinyFlow keeps
+ * it as a small, pure pipeline so later stages (for example an optional system AI rewrite) can plug in here.
  */
 internal sealed interface VoiceAction {
     data class Text(val value: String) : VoiceAction
@@ -78,6 +78,13 @@ internal class ReplacementRule(private val regex: Regex, private val replacement
 internal object Utterance {
     private val trailingPunctuation = Regex("[.?!,;:。？！，；：]+$")
     private val literalPrefix = Regex("^literal\\s+(.+)$", RegexOption.IGNORE_CASE)
+    // Conservative hesitation sounds only. Ambiguous discourse words (like "يعني", "طب", "بص", "آه")
+    // stay untouched so meaning is never changed; add those as replacement rules if desired.
+    private const val FILLER_TOKEN = "(?:um+|uh+|erm+|er|hmm+|mm+|a+h+|e+h+|[اأإآ]مم+)"
+    private const val FILLER_BOUNDARY = "(?<![\\p{L}\\p{N}\\p{M}])"
+    private val fillerFollowedByComma = Regex("$FILLER_BOUNDARY$FILLER_TOKEN\\s*[,،]\\s*", RegexOption.IGNORE_CASE)
+    private val fillerPrecededByComma = Regex("\\s*[,،]\\s*$FILLER_BOUNDARY$FILLER_TOKEN(?![\\p{L}\\p{N}\\p{M}])", RegexOption.IGNORE_CASE)
+    private val fillerToken = Regex("$FILLER_BOUNDARY$FILLER_TOKEN(?![\\p{L}\\p{N}\\p{M}])", RegexOption.IGNORE_CASE)
 
     fun normalizeForCommand(text: String): String =
         text.trim().replace(trailingPunctuation, "").trim().lowercase()
@@ -97,14 +104,57 @@ internal object Utterance {
     fun terminalText(raw: String): String =
         raw.trim().replace(trailingPunctuation, "").trim().lowercase()
 
+    /** Drops hesitation sounds and the commas/spaces around them without rewording the rest. */
+    fun removeFillers(text: String, capitalize: Boolean = true): String {
+        var out = text
+        var previous: String
+        var guard = 0
+        var removedAtSentenceStart = false
+        val sentencePrefix = Regex("(?:^|[.!?؟…]\\s+)$")
+        fun track(source: String, index: Int) {
+            if (index == 0 || sentencePrefix.containsMatchIn(source.substring(0, index))) {
+                removedAtSentenceStart = true
+            }
+        }
+        do {
+            previous = out
+            val a = out
+            out = fillerFollowedByComma.replace(a) { m -> track(a, m.range.first); "" }
+            val b = out
+            out = fillerPrecededByComma.replace(b) { m -> track(b, m.range.first); "" }
+            val c = out
+            out = fillerToken.replace(c) { m -> track(c, m.range.first); "" }
+        } while (out != previous && ++guard < 4)
+        out = out.replace(Regex("[ \\t]{2,}"), " ")
+        out = out.replace(Regex("\\s+([.,!?;:،؛])"), "$1")
+        out = out.replace(Regex("^[\\s.,،;؛:!?…]+"), "").trim()
+        if (capitalize && removedAtSentenceStart) {
+            out = out.replaceFirstChar { if (it.isLowerCase()) it.uppercaseChar() else it }
+            out = Regex("([.!?؟…]\\s+)([a-z])").replace(out) { m ->
+                m.groupValues[1] + m.groupValues[2].uppercase()
+            }
+        } else if (capitalize && text.trimStart().firstOrNull()?.isUpperCase() == true &&
+            out.firstOrNull()?.isLowerCase() == true) {
+            out = out.replaceFirstChar { it.uppercase() }
+        }
+        return out
+    }
+
     /** Returns null when nothing should be inserted or executed. */
-    fun process(raw: String, commands: Boolean, replacements: List<ReplacementRule>, terminal: Boolean = false): VoiceAction? {
+    fun process(raw: String, commands: Boolean, replacements: List<ReplacementRule>, terminal: Boolean = false,
+                fillers: Boolean = true): VoiceAction? {
         var text = if (terminal) terminalText(raw) else raw.trim()
         for (rule in replacements) text = rule.apply(text).trim()
         if (text.isEmpty()) return null
+        if (commands) {
+            literalPrefix.matchEntire(text)?.let { return VoiceAction.Text(it.groupValues[1].trim()) }
+        }
+        if (fillers) {
+            text = removeFillers(text, capitalize = !terminal)
+            if (text.isEmpty()) return null
+        }
         if (!commands) return VoiceAction.Text(text)
 
-        literalPrefix.matchEntire(text)?.let { return VoiceAction.Text(it.groupValues[1].trim()) }
         return when (normalizeForCommand(text)) {
             "new line", "next line" -> VoiceAction.Text("\n")
             "new paragraph", "next paragraph" -> VoiceAction.Text("\n\n")
@@ -130,10 +180,12 @@ internal object VoicePrefs {
     const val COMMANDS = "commands"
     const val REPLACEMENTS = "replacements"
     const val AUTO_FINISH = "autoFinish"
+    const val FILLERS = "fillers"
     const val CONTEXT = "context"
     private fun prefs(context: Context) = context.getSharedPreferences("voice", Context.MODE_PRIVATE)
     fun commands(context: Context): Boolean = prefs(context).getBoolean(COMMANDS, true)
-    fun autoFinish(context: Context): Boolean = prefs(context).getBoolean(AUTO_FINISH, true)
+    fun autoFinish(context: Context): Boolean = prefs(context).getBoolean(AUTO_FINISH, false)
+    fun fillers(context: Context): Boolean = prefs(context).getBoolean(FILLERS, true)
     fun context(context: Context): String = prefs(context).getString(CONTEXT, "") ?: ""
     fun replacements(context: Context): String = prefs(context).getString(REPLACEMENTS, "") ?: ""
     fun rules(context: Context): List<ReplacementRule> = ReplacementRule.parse(replacements(context))
