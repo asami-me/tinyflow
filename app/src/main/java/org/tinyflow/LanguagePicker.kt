@@ -41,7 +41,7 @@ internal fun LanguagePicker(selected: Language, dismiss: () -> Unit, choose: (La
                 LazyColumn(Modifier.weight(1f), state = list) {
                     if (query.isBlank()) {
                         item {
-                            Text("Download once from Hugging Face. Some languages share a pack.",
+                            Text("Packs are imported from a file downloaded in your browser. Some languages share a pack.",
                                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Heading("Popular")
                         }
@@ -78,7 +78,7 @@ private fun Choice(choice: Language, selected: Language, ready: Boolean, choose:
             }
         }
         Text(when {
-            !ready -> "Download · ${(choice.model.bytes + 1048575) / 1048576} MiB"
+            !ready -> "Import · ${(choice.model.bytes + 1048575) / 1048576} MiB"
             choice == selected -> "✓ Selected"
             else -> "Use offline"
         }, style = MaterialTheme.typography.labelMedium, color = if (ready) colors.primary else colors.onSurfaceVariant)

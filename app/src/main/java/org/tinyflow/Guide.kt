@@ -18,7 +18,7 @@ internal fun Guide(prefs: SharedPreferences, tick: () -> Unit) {
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Text("Using the bubble", style = MaterialTheme.typography.headlineSmall)
-        Text("On Main, download a language, allow microphone and accessibility access, then turn on the bubble. Tap a text field to bring up your keyboard.",
+        Text("On Main, import a language pack, allow microphone and accessibility access, then turn on the bubble. Tap a text field to bring up your keyboard.",
             color = colors.onSurfaceVariant)
         Surface(shape = RoundedCornerShape(24.dp)) {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -39,7 +39,7 @@ internal fun Guide(prefs: SharedPreferences, tick: () -> Unit) {
         listOf(
             "Switch to hands-free" to "While holding, slide toward the double arrow until the circle fills. Release and keep talking. Tap ✓ when you finish.",
             "Take a break" to "Drag the idle bubble to the sleep icon for a 10-minute pause. Shake your phone or tap Resume now on Main to wake it.",
-            "Change languages" to "Tap Change on Main. Search by name and download a pack once. The next recording uses your selection offline.",
+            "Change languages" to "Tap Change on Main. Search by name, open the pack link in your browser and import the file once. The next recording uses your selection offline.",
             "Recover your words" to "If an app misses your dictation, open Main and copy the last transcript within two minutes, before starting another recording."
         ).forEach { (name, detail) ->
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {

@@ -15,6 +15,31 @@ class TranscriptTest {
         assertEquals("", text.toString())
     }
 
+    @Test fun partialPreviewShowsCommittedAndGuessSeparately() {
+        val text = Transcript()
+        text.accept("""[{"type":"partial","open":[{"text":"hel"}],"tail":[{"text":"lo","join":true}]}]""")
+        assertEquals("hello", text.preview())
+        assertEquals(0, text.committedLength())
+        assertEquals("", text.toString())
+        text.accept("""[{"type":"commit","words":[{"text":"Hello"}]}]""")
+        assertEquals("Hello", text.preview())
+        assertEquals(5, text.committedLength())
+        text.accept("""[{"type":"partial","open":[],"tail":[{"text":"world"}]}]""")
+        assertEquals("Hello world", text.preview())
+        assertEquals(5, text.committedLength())
+        assertEquals("Hello", text.toString())
+        text.accept("""[{"type":"replace","words":[{"text":"Final."}]}]""")
+        assertEquals("Final.", text.preview())
+        assertEquals("Final.", text.toString())
+    }
+
+    @Test fun partialJoinFlagSuppressesSpaceForCjk() {
+        val text = Transcript()
+        text.accept("""[{"type":"commit","words":[{"text":"你好"}]}]""")
+        text.accept("""[{"type":"partial","open":[],"tail":[{"text":"世界","join":true}]}]""")
+        assertEquals("你好世界", text.preview())
+    }
+
     @Test fun finalWordsKeepJoinsAndUnicode() {
         val text = Transcript()
         text.accept("""[{"type":"commit","words":[{"text":"Hello"},{"text":",","join":true}]}]""")

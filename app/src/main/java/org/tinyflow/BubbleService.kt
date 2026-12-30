@@ -12,6 +12,7 @@ import android.os.SystemClock
 import android.os.Handler
 import android.os.Looper
 import android.view.Choreographer
+import android.view.KeyEvent
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityWindowInfo
 import android.view.inputmethod.EditorInfo
@@ -92,6 +93,7 @@ class BubbleService : AccessibilityService() {
         override fun onReceive(context: Context, intent: Intent) {
             if (intent.action == Intent.ACTION_SCREEN_OFF) {
                 clearRecent()
+                clearInserted()
                 hide()
             } else schedule()
         }
@@ -111,6 +113,7 @@ class BubbleService : AccessibilityService() {
 
     private fun editorChanged() {
         generation++
+        clearInserted()
         bubble?.resetTouch()
         if (session.active) cancelDictation()
         schedule()
@@ -232,7 +235,7 @@ class BubbleService : AccessibilityService() {
         bubble?.listening(true)
         sounds?.play(Cue.START)
         main.postDelayed(timeout, 5 * 60_000L)
-        mic.dictate({ bubble?.level(it) }, ::insert, ::cancelDictation)
+        mic.dictate({ bubble?.level(it) }, ::insert, ::cancelDictation) { text, committed -> bubble?.caption(text, committed) }
     }
 
     private fun finishDictation() {
@@ -245,23 +248,118 @@ class BubbleService : AccessibilityService() {
         if (!timedOut) sounds?.play(Cue.ACCEPT)
     }
 
+    // Text this service has inserted into the current editor, used by editing commands without reading
+    // surrounding text. Cleared on focus changes, cuts, pastes, or screen lock.
+    private val inserted = StringBuilder()
+    private var lastChunk = 0
+
+    private fun clearInserted() {
+        inserted.setLength(0)
+        lastChunk = 0
+    }
+
+    private fun trackInserted(value: String) {
+        inserted.append(value)
+        if (inserted.length > 8192) inserted.delete(0, inserted.length - 4096)
+        lastChunk = value.length
+    }
+
     private fun insert(text: String) {
         if (!processing) return
         val valid = session.confirm(target())
         cancelDictation()
-        when {
-            !valid -> toast("Editor changed. Nothing inserted.")
-            text.isBlank() -> toast("No speech detected. Try again.")
-            else -> {
-                recent.value = text
-                expiry.postDelayed(forget, 120_000)
-                if (timedOut) {
-                    toast("Five-minute limit reached. Copy your text from TinyFlow within two minutes.")
-                    return
+        if (!valid) {
+            toast("Editor changed. Nothing inserted.")
+            return
+        }
+        val action = Utterance.process(text, VoicePrefs.commands(this), VoicePrefs.rules(this))
+        if (action == null) {
+            toast("No speech detected. Try again.")
+            return
+        }
+        val connection = inputMethod?.currentInputConnection
+        if (action is VoiceAction.Text) {
+            recent.value = action.value
+            expiry.postDelayed(forget, 120_000)
+            if (timedOut) {
+                toast("Five-minute limit reached. Copy your text from TinyFlow within two minutes.")
+                return
+            }
+            if (connection == null) {
+                toast("Copy the transcript from TinyFlow.")
+                return
+            }
+            connection.commitText(action.value, 1, null)
+            trackInserted(action.value)
+            return
+        }
+        if (timedOut) return
+        if (connection == null) {
+            toast("Editor changed. Nothing inserted.")
+            return
+        }
+        runCommand(connection, action)
+    }
+
+    private fun runCommand(connection: InputMethod.AccessibilityInputConnection, action: VoiceAction) {
+        when (action) {
+            is VoiceAction.Text -> Unit
+            VoiceAction.UndoLast -> {
+                if (lastChunk <= 0) {
+                    toast("Nothing to delete.")
+                } else {
+                    connection.deleteSurroundingText(lastChunk, 0)
+                    inserted.setLength((inserted.length - lastChunk).coerceAtLeast(0))
+                    lastChunk = 0
                 }
-                val connection = inputMethod?.currentInputConnection
-                if (connection == null) toast("Copy the transcript from TinyFlow.")
-                else connection.commitText(text, 1, null)
+            }
+            VoiceAction.DeleteWord -> {
+                val text = inserted.toString()
+                val trimmed = text.trimEnd()
+                var wordStart = trimmed.length
+                while (wordStart > 0 && !trimmed[wordStart - 1].isWhitespace()) wordStart--
+                val count = text.length - wordStart
+                if (count <= 0) {
+                    toast("Nothing to delete.")
+                } else {
+                    connection.deleteSurroundingText(count, 0)
+                    inserted.setLength(wordStart)
+                    lastChunk = 0
+                }
+            }
+            VoiceAction.Backspace -> {
+                connection.deleteSurroundingText(1, 0)
+                if (inserted.isNotEmpty()) inserted.setLength(inserted.length - 1)
+                lastChunk = 0
+            }
+            VoiceAction.ClearField -> {
+                connection.performContextMenuAction(android.R.id.selectAll)
+                connection.commitText("", 1, null)
+                clearInserted()
+            }
+            VoiceAction.SelectAll -> {
+                connection.performContextMenuAction(android.R.id.selectAll)
+                clearInserted()
+            }
+            VoiceAction.Copy -> connection.performContextMenuAction(android.R.id.copy)
+            VoiceAction.Cut -> {
+                connection.performContextMenuAction(android.R.id.cut)
+                clearInserted()
+            }
+            VoiceAction.Paste -> {
+                connection.performContextMenuAction(android.R.id.paste)
+                clearInserted()
+            }
+            VoiceAction.Enter -> {
+                val info = inputMethod?.currentInputEditorInfo
+                val actionId = info?.imeOptions?.and(EditorInfo.IME_MASK_ACTION) ?: EditorInfo.IME_ACTION_NONE
+                if (actionId != EditorInfo.IME_ACTION_NONE && actionId != EditorInfo.IME_ACTION_UNSPECIFIED) {
+                    connection.performEditorAction(actionId)
+                } else {
+                    connection.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ENTER))
+                    connection.sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ENTER))
+                }
+                trackInserted("\n")
             }
         }
     }

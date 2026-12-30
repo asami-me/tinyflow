@@ -7,15 +7,10 @@ import java.nio.ByteOrder
 import org.junit.Assert.*
 import org.junit.Test
 
-/** Explicit device tests. The install test fetches the same pinned English pack as the UI. */
+/** Explicit device tests. Import the English pack in TinyFlow before running them. */
 class OfflineTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val pack = Models.pack(instrumentation.targetContext, Language.EN)
-
-    @Test fun installEnglish() {
-        Models.install(pack)
-        assertTrue(pack.ready)
-    }
 
     @Test fun decodeOffline() {
         assertTrue("Install English first", pack.ready)

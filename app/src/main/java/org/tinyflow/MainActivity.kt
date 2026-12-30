@@ -8,6 +8,7 @@ import android.os.Bundle
 import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
@@ -127,7 +128,7 @@ private fun Home(
     val selected by Models.current.collectAsState()
     val language = selected ?: Models.selected(context)
     val pack = Models.pack(context, language)
-    val download by Models.download.collectAsState()
+    val importing by Models.importing.collectAsState()
     val recent by BubbleService.recent.collectAsState()
     val until by BubbleService.snoozeUntil.collectAsState()
     val snoozed = enabled && until != 0L
@@ -140,10 +141,22 @@ private fun Home(
             kotlinx.coroutines.delay((remaining - (minutes - 1) * 60000L).coerceAtLeast(1))
         }
     }
-    val downloading = download?.let { it.error == null } == true
+    val importingNow = importing?.let { it.error == null } == true
     val installed = pack.ready
     val ready = mic && connected && installed
     var picker by remember { mutableStateOf(false) }
+    val current by rememberUpdatedState(language)
+    val importPack = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) Models.import(context, current, uri)
+    }
+    val openPack = { target: Language ->
+        try {
+            context.startActivity(Intent(Intent.ACTION_VIEW, Models.downloadUrl(target).toUri()))
+        } catch (_: ActivityNotFoundException) {
+            Toast.makeText(context, "No browser found. Download ${Models.packFile(target)} elsewhere and copy it here.",
+                Toast.LENGTH_LONG).show()
+        }
+    }
     val colors = MaterialTheme.colorScheme
     Surface(Modifier.fillMaxSize(), color = colors.background, contentColor = colors.onSurface) {
         Column(
@@ -156,19 +169,23 @@ private fun Home(
                 Spacer(Modifier.width(9.dp))
                 Text("TinyFlow", fontSize = 26.sp, fontWeight = FontWeight.Bold, letterSpacing = (-1).sp)
                 Spacer(Modifier.weight(1f))
-                Text(if (downloading) "Downloading" else if (installed) "Offline" else "Setup", style = MaterialTheme.typography.labelLarge, color = colors.onSurfaceVariant,
+                Text(if (importingNow) "Importing" else if (installed) "Offline" else "Setup", style = MaterialTheme.typography.labelLarge, color = colors.onSurfaceVariant,
                     modifier = Modifier.border(1.dp, colors.onSurfaceVariant.copy(alpha = .25f), CircleShape)
                         .padding(horizontal = 13.dp, vertical = 6.dp))
             }
             Spacer(Modifier.height(16.dp))
-            Segment(listOf("Main", "Appearance", "Guide"), page) { page = it; tick() }
+            Segment(listOf("Main", "Voice", "Appearance", "Guide"), page) { page = it; tick() }
             Spacer(Modifier.height(12.dp))
             val scroll = rememberScrollState()
-            if (page == 2) {
+            if (page == 3) {
                 Guide(placement, tick)
                 return@Column
             }
             if (page == 1) {
+                VoiceSettings(tick)
+                return@Column
+            }
+            if (page == 2) {
                 Appearance(placement, tick) {
                     Surface(shape = RoundedCornerShape(20.dp)) {
                         Column {
@@ -229,22 +246,29 @@ private fun Home(
                                     color = colors.onSurfaceVariant)
                                 Text(language.label, style = MaterialTheme.typography.titleLarge)
                             }
-                            OutlinedButton(onClick = { tick(); picker = true }, enabled = !downloading) { Text("Change") }
+                            OutlinedButton(onClick = { tick(); picker = true }, enabled = !importingNow) { Text("Change") }
                         }
-                        val task = download
+                        val task = importing
                         if (task != null && task.error == null) {
                             LinearProgressIndicator(progress = { task.percent / 100f },
                                 modifier = Modifier.padding(vertical = 12.dp).fillMaxWidth())
-                            Text("Installing ${task.language.label} · ${task.percent}%", style = MaterialTheme.typography.bodySmall)
+                            Text("Importing ${task.language.label} · ${task.percent}%", style = MaterialTheme.typography.bodySmall)
                         } else if (!installed || task?.error != null) {
                             val requested = task?.language ?: language
-                            Text(task?.error ?: "Download once from Hugging Face for offline use.",
+                            Text(task?.error ?: "One-time import. Open the pack link in your browser, then import the downloaded file. TinyFlow has no internet permission and verifies every pack by SHA-256.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = if (task?.error != null) colors.error else colors.onSurfaceVariant)
-                            OutlinedButton(onClick = { tick(); Models.download(context, Models.pack(context, requested)) },
-                                modifier = Modifier.padding(top = 10.dp).fillMaxWidth()) {
-                                Text(if (task == null) "Download ${requested.label}" else "Retry ${requested.label}")
+                            Row(Modifier.padding(top = 10.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                OutlinedButton(onClick = { tick(); openPack(requested) }, Modifier.weight(1f)) {
+                                    Text("Open pack link")
+                                }
+                                Button(onClick = { tick(); importPack.launch(arrayOf("*/*")) }, Modifier.weight(1f)) {
+                                    Text("Import file")
+                                }
                             }
+                            Text("${Models.packFile(requested)} · ${Filesize(requested.model.bytes)}",
+                                style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant,
+                                modifier = Modifier.padding(top = 8.dp))
                         }
                     }
                 }
@@ -312,8 +336,7 @@ private fun Home(
     }
     if (picker) LanguagePicker(language, { picker = false }) { choice ->
         tick()
-        val option = Models.pack(context, choice)
-        if (option.ready) Models.select(context, choice) else Models.download(context, option)
+        Models.select(context, choice)
         picker = false
     }
     if (consent) AlertDialog(
@@ -324,6 +347,8 @@ private fun Home(
         dismissButton = { TextButton(onClick = { consent = false }) { Text("Cancel") } }
     )
 }
+
+private fun Filesize(bytes: Long) = "${(bytes + 1048575) / 1048576} MiB"
 
 @Composable
 private fun PreferenceSwitch(title: String, detail: String, value: Boolean, change: (Boolean) -> Unit) {

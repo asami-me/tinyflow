@@ -27,5 +27,5 @@
 
 - [ ] No audio or transcripts are written to disk or sent over the network
 - [ ] Accessibility service does not read node trees or surrounding text, and password/non-text fields remain excluded
-- [ ] No model binaries, APKs, or `local.properties` / signing secrets are committed
+- [ ] No language packs, APKs, or `local.properties` / signing secrets are committed
 - [ ] New source files include the `SPDX-License-Identifier: GPL-3.0-or-later` header

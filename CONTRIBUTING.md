@@ -7,7 +7,7 @@ Contributions, bug reports, and pull requests are welcome!
 - **Keep it offline & private:** TinyFlow never uploads audio, scrapes screen content/node trees, or reads surrounding text. Please preserve these invariants.
 - **Keep it small and clean:** Favor focused, readable changes over heavy dependencies.
 - **License headers:** New source files should include `// SPDX-License-Identifier: GPL-3.0-or-later` (or `# SPDX-License-Identifier: GPL-3.0-or-later` for scripts). By contributing, you agree that your contributions are licensed under **GPL-3.0-or-later**.
-- **Never commit secrets or model binaries:** `local.properties`, keystores, APKs, and downloaded `.tzf` / `.onnx` / `.tpar` files are git-ignored.
+- **Never commit secrets or language packs:** `local.properties`, keystores, APKs and `.tzf` packs are git-ignored. The two small runtime models bundled in `app/src/main/assets/models/` (Silero VAD, TinyPar) are intentional and SHA-256 verified by tests.
 
 ## Before Opening a Pull Request
 

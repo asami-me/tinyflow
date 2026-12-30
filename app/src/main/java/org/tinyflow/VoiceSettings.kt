@@ -1,0 +1,89 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package org.tinyflow
+
+import android.content.Context
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.core.content.edit
+
+private val commandReference = listOf(
+    "new line" to "\n",
+    "new paragraph" to "\n\n",
+    "delete that" to "Remove the last inserted utterance",
+    "delete word" to "Remove the previous word",
+    "backspace" to "Delete one character",
+    "clear all" to "Clear the focused field",
+    "select all · copy · cut · paste" to "Standard editor actions",
+    "press enter" to "Send / go / next, or newline",
+    "period · comma · question mark · exclamation mark" to "Insert punctuation"
+)
+
+@Composable
+internal fun VoiceSettings(tick: () -> Unit) {
+    val context = LocalContext.current
+    val prefs = remember(context) { context.getSharedPreferences("voice", Context.MODE_PRIVATE) }
+    var commands by rememberSaveable { mutableStateOf(VoicePrefs.commands(context)) }
+    var rules by rememberSaveable { mutableStateOf(VoicePrefs.replacements(context)) }
+    val colors = MaterialTheme.colorScheme
+    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Text("Voice editing", style = MaterialTheme.typography.headlineSmall)
+        Text("Punctuation, capitalization and paragraphs already come from TinyPar on the device. The rules below run on the final transcript before it is inserted.",
+            color = colors.onSurfaceVariant)
+        Surface(shape = RoundedCornerShape(22.dp)) {
+            Row(Modifier.fillMaxWidth().toggleable(commands, role = Role.Switch) {
+                commands = it
+                prefs.edit { putBoolean(VoicePrefs.COMMANDS, it) }
+                if (it) tick()
+            }.padding(horizontal = 18.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f).padding(end = 12.dp)) {
+                    Text("Spoken editing commands", style = MaterialTheme.typography.titleMedium)
+                    Text("Say one command on its own, e.g. “new line”, “delete that” or “period”.",
+                        style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                }
+                Switch(checked = commands, onCheckedChange = null)
+            }
+        }
+        if (commands) Surface(shape = RoundedCornerShape(22.dp)) {
+            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Commands", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                commandReference.forEach { (name, detail) ->
+                    Row(Modifier.fillMaxWidth()) {
+                        Text(name, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Medium)
+                        Text(detail, style = MaterialTheme.typography.bodyMedium,
+                            color = colors.onSurfaceVariant, modifier = Modifier.padding(start = 10.dp))
+                    }
+                }
+                Text("Use “literal …” to type command words verbatim.", style = MaterialTheme.typography.bodySmall,
+                    color = colors.onSurfaceVariant)
+            }
+        }
+        Surface(shape = RoundedCornerShape(22.dp)) {
+            Column(Modifier.padding(18.dp)) {
+                Text("Replacements", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Text("One rule per line: phrase => replacement. Prefix the phrase with re: for a regular expression ($1, $2 work).",
+                    style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 6.dp))
+                OutlinedTextField(rules, {
+                    rules = it
+                    prefs.edit { putString(VoicePrefs.REPLACEMENTS, it) }
+                }, Modifier.fillMaxWidth().padding(top = 10.dp), minLines = 4,
+                    placeholder = { Text("gonna => going to\nre:\\b(um|uh|erm)\\b\\s* => ") },
+                    shape = RoundedCornerShape(18.dp))
+            }
+        }
+        Spacer(Modifier.height(20.dp))
+    }
+}

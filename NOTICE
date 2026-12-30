@@ -1,0 +1,24 @@
+TinyFlow (personal fork) — third-party notices
+==============================================
+
+This project is a fork of TinyFlow by apowaf (https://github.com/apowaf/TinyFlow),
+licensed under GPL-3.0-or-later. See LICENSE.
+
+TinyASR
+-------
+Engine and model files: https://github.com/dkaraush/tinyasr
+and https://huggingface.co/TelegramMessenger/TinyASR
+Licensed under the Apache License, Version 2.0 (see app/src/main/assets/TinyASR-LICENSE.txt).
+
+Silero VAD and TinyPar runtime models
+-------------------------------------
+Bundled in app/src/main/assets/models/ from the pinned TelegramMessenger/TinyASR
+revision (0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239). Apache-2.0.
+
+Ideas and UX patterns
+---------------------
+Voice editing commands, TSV/regex rewrite rules and zero-INTERNET pack import
+flow are adapted from Kõnele (https://github.com/Kaljurand/K6nele, Apache-2.0)
+and Lysan (https://github.com/jimskin03/lysan, GPL-3.0), which builds on HeliBoard.
+The implementation here is original Kotlin written for TinyFlow's architecture;
+no HeliBoard source is included.

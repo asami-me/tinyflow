@@ -1,11 +1,39 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+#define _GNU_SOURCE
 #include <jni.h>
+#include <sched.h>
+#include <stdio.h>
 #include <string.h>
 #include "tinyasr.h"
 
 #define METHOD(name) JNICALL Java_org_tinyflow_TinyAsr_##name
 #define MODEL ((tinyasr_models *)(intptr_t)handle)
 #define SESSION ((tinyasr_session *)(intptr_t)handle)
+
+// Pin the calling inference thread (and the engine's helper threads, which inherit its affinity)
+// to the phone's fastest cores; the engine gets one worker per big core, at most four.
+static int pin_to_big_cores(void) {
+    int cap[CPU_SETSIZE], n = 0, max = 0, big = 0;
+    for (; n < CPU_SETSIZE; n++) {
+        char path[64];
+        snprintf(path, sizeof path, "/sys/devices/system/cpu/cpu%d/cpu_capacity", n);
+        FILE *f = fopen(path, "r");
+        if (f == NULL) break;
+        if (fscanf(f, "%d", &cap[n]) != 1) cap[n] = 0;
+        fclose(f);
+        if (cap[n] > max) max = cap[n];
+    }
+    cpu_set_t set;
+    CPU_ZERO(&set);
+    for (int i = 0; i < n; i++) {
+        if (max > 0 && cap[i] * 10 >= max * 9) {
+            CPU_SET(i, &set);
+            big++;
+        }
+    }
+    if (big > 0 && sched_setaffinity(0, sizeof set, &set) != 0) return 0;
+    return big;
+}
 
 static void fail(JNIEnv *env, const char *reason) {
     if (!(*env)->ExceptionCheck(env)) {
@@ -27,8 +55,12 @@ JNIEXPORT jlong METHOD(load)(JNIEnv *env, jobject obj, jstring asr, jstring vad,
     if (a) (*env)->ReleaseStringUTFChars(env, asr, a);
     if (v) (*env)->ReleaseStringUTFChars(env, vad, v);
     if (p) (*env)->ReleaseStringUTFChars(env, para, p);
-    if (!model) fail(env, error);
-    else tinyasr_set_threads(model, 2);
+    if (!model) {
+        fail(env, error);
+    } else {
+        int big = pin_to_big_cores();
+        tinyasr_set_threads(model, (uint32_t)(big > 0 ? (big > 4 ? 4 : big) : 2));
+    }
     return (jlong)(intptr_t)model;
 }
 

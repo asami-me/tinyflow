@@ -8,6 +8,10 @@ import android.graphics.*
 import android.graphics.drawable.GradientDrawable
 import android.os.Handler
 import android.os.Looper
+import android.text.SpannableStringBuilder
+import android.text.Spanned
+import android.text.TextUtils
+import android.text.style.ForegroundColorSpan
 import android.view.*
 import android.view.WindowManager.LayoutParams
 import android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING
@@ -17,6 +21,7 @@ import android.widget.ImageButton
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.ImageView
+import android.widget.TextView
 import androidx.core.content.edit
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -87,6 +92,33 @@ internal class FloatingBubble(
         windowAnimations = 0
         title = "TinyFlow"
     }
+    private val caption = TextView(context).apply {
+        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        maxLines = 2
+        ellipsize = TextUtils.TruncateAt.END
+        includeFontPadding = false
+        textSize = 13f
+        gravity = Gravity.CENTER_VERTICAL
+        visibility = View.GONE
+        setPadding(dp(14), dp(8), dp(14), dp(8))
+    }
+    private val captionParams = LayoutParams(
+        wide, LayoutParams.WRAP_CONTENT, LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+        LayoutParams.FLAG_NOT_FOCUSABLE or LayoutParams.FLAG_NOT_TOUCHABLE or
+            LayoutParams.FLAG_NOT_TOUCH_MODAL or LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+            LayoutParams.FLAG_HARDWARE_ACCELERATED,
+        PixelFormat.TRANSLUCENT
+    ).apply {
+        gravity = Gravity.TOP or Gravity.START
+        fitInsetsTypes = 0
+        softInputMode = SOFT_INPUT_ADJUST_NOTHING
+        windowAnimations = 0
+        title = "TinyFlow caption"
+    }
+    private var captionAttached = false
+    private var captionValue = ""
+    private var captionCommitted = 0
+    private val captionGap = dp(6)
     private var attached = false
     private var visible = false
     private var active = false
@@ -220,6 +252,79 @@ internal class FloatingBubble(
         meter.postInvalidateOnAnimation()
     }
 
+    /** Live caption while listening: committed words in normal ink, in-progress guesses in accent. */
+    fun caption(text: String, committed: Int) {
+        if (text == captionValue && committed == captionCommitted) return
+        captionValue = text
+        captionCommitted = committed
+        if (text.isEmpty() || !active || !visible || !attached) {
+            hideCaption()
+            return
+        }
+        renderCaption()
+        showCaption()
+    }
+
+    private fun renderCaption() {
+        val span = SpannableStringBuilder(captionValue)
+        val split = captionCommitted.coerceIn(0, captionValue.length)
+        caption.setTextColor(ink)
+        if (split < captionValue.length) {
+            val accent = Color.argb(150, Color.red(ink), Color.green(ink), Color.blue(ink))
+            span.setSpan(ForegroundColorSpan(accent), split, captionValue.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+        caption.text = span
+    }
+
+    private fun captionStyle() {
+        val control = prefs.getInt(BubbleStyle.CONTROLS, android.graphics.Color.BLACK)
+        caption.background = GradientDrawable().apply {
+            cornerRadius = dp(16).toFloat()
+            setColor(BubbleStyle.fill(control, BubbleStyle.opacity(prefs, true)))
+        }
+    }
+
+    private fun showCaption() {
+        if (!attached || !visible || !active || captionValue.isEmpty()) {
+            hideCaption()
+            return
+        }
+        captionStyle()
+        caption.measure(
+            View.MeasureSpec.makeMeasureSpec(wide, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
+        captionParams.width = wide
+        captionParams.height = caption.measuredHeight.coerceAtLeast(dp(36))
+        if (captionAttached) {
+            positionCaption()
+        } else {
+            captionParams.x = params.x.coerceIn(screen.left, (screen.right - wide).coerceAtLeast(screen.left))
+            val above = params.y - captionGap - captionParams.height
+            captionParams.y = if (above >= safeArea.top) above
+                else (params.y + params.height + captionGap).coerceAtMost((screen.bottom - captionParams.height).coerceAtLeast(safeArea.top))
+            wm.addView(caption, captionParams)
+            captionAttached = true
+        }
+        caption.visibility = View.VISIBLE
+    }
+
+    private fun positionCaption() {
+        if (!captionAttached) return
+        val width = captionParams.width
+        captionParams.x = params.x.coerceIn(screen.left, (screen.right - width).coerceAtLeast(screen.left))
+        val above = params.y - captionGap - captionParams.height
+        captionParams.y = if (above >= safeArea.top) above
+            else (params.y + params.height + captionGap).coerceAtMost((screen.bottom - captionParams.height).coerceAtLeast(safeArea.top))
+        wm.updateViewLayout(caption, captionParams)
+    }
+
+    private fun hideCaption() {
+        if (!captionAttached) return
+        caption.visibility = View.GONE
+        wm.removeViewImmediate(caption)
+        captionAttached = false
+    }
+
     fun processing() {
         if (!active) return
         resetTouch()
@@ -233,7 +338,12 @@ internal class FloatingBubble(
     fun listening(value: Boolean) {
         if (value == active) return
         active = value
-        if (!active) resetTouch()
+        if (!active) {
+            resetTouch()
+            captionValue = ""
+            captionCommitted = 0
+            hideCaption()
+        }
         if (active) {
             layoutRecording()
             meter.samples.fill(0f)
@@ -282,6 +392,10 @@ internal class FloatingBubble(
             discard.background = capsule(glass)
             meter.background = capsule(glass)
             finishing.background = capsule(glass)
+            if (captionValue.isNotEmpty()) {
+                renderCaption()
+                captionStyle()
+            }
         }
         (row.background as GradientDrawable).apply {
             cornerRadius = diameter * .28f
@@ -346,6 +460,7 @@ internal class FloatingBubble(
         if (visible) return
         visible = true
         row.visibility = View.VISIBLE
+        if (captionValue.isNotEmpty()) showCaption()
         if (ValueAnimator.areAnimatorsEnabled()) {
             row.scaleX = .94f
             row.scaleY = .94f
@@ -363,6 +478,7 @@ internal class FloatingBubble(
         row.scaleX = 1f
         row.scaleY = 1f
         row.visibility = View.GONE
+        hideCaption()
         resetTouch()
         if (slideAnimator != null) place()
     }
@@ -374,6 +490,9 @@ internal class FloatingBubble(
 
     fun detach() {
         hide()
+        captionValue = ""
+        captionCommitted = 0
+        hideCaption()
         prefs.unregisterOnSharedPreferenceChangeListener(preferenceListener)
         if (attached) wm.removeViewImmediate(row)
         attached = false
@@ -388,6 +507,7 @@ internal class FloatingBubble(
         if (!slide || !visible || targetX == params.x || !ValueAnimator.areAnimatorsEnabled()) {
             params.x = targetX
             if (attached) wm.updateViewLayout(row, params)
+            positionCaption()
             return
         }
         slideAnimator = ValueAnimator.ofInt(params.x, targetX).apply {
@@ -398,6 +518,7 @@ internal class FloatingBubble(
                 if (left != params.x && attached) {
                     params.x = left
                     wm.updateViewLayout(row, params)
+                    positionCaption()
                 }
             }
             start()
@@ -503,6 +624,7 @@ internal class FloatingBubble(
             params.x = left
             params.y = top
             wm.updateViewLayout(row, params)
+            positionCaption()
         }
     }
 
@@ -584,6 +706,7 @@ internal class FloatingBubble(
             params.x = left
             params.y = top
             wm.updateViewLayout(row, params)
+            positionCaption()
         }
     }
 

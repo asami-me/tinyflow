@@ -11,6 +11,7 @@ import android.media.AudioRecord
 import android.media.MediaRecorder
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.widget.Toast
 import kotlinx.coroutines.flow.MutableStateFlow
 import java.util.concurrent.Executors
@@ -20,7 +21,8 @@ import kotlin.math.sqrt
 interface DictationController {
     fun prime() {}
     fun discardPrime() {}
-    fun dictate(level: (Float) -> Unit, result: (String) -> Unit, error: (String) -> Unit)
+    fun dictate(level: (Float) -> Unit, result: (String) -> Unit, error: (String) -> Unit,
+                partial: (String, Int) -> Unit = { _, _ -> })
     fun finish()
     fun cancel()
 }
@@ -62,7 +64,7 @@ class MicService : Service(), DictationController {
         }
         if (running.value === this) return START_NOT_STICKY
         if (!pack.ready) {
-            Toast.makeText(this, "Download your language in TinyFlow first.", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "Import your language pack in TinyFlow first.", Toast.LENGTH_LONG).show()
             stopSelf()
             return START_NOT_STICKY
         }
@@ -159,7 +161,8 @@ class MicService : Service(), DictationController {
         if (pending != null) cancel()
     }
 
-    override fun dictate(level: (Float) -> Unit, result: (String) -> Unit, error: (String) -> Unit) {
+    override fun dictate(level: (Float) -> Unit, result: (String) -> Unit, error: (String) -> Unit,
+                         partial: (String, Int) -> Unit) {
         if (pending == null) prime()
         val stream = pending ?: return error("Microphone is busy.")
         pending = null
@@ -183,7 +186,17 @@ class MicService : Service(), DictationController {
                     decoderLanguage = selectedPack.language
                 }
                 val engine = decoder ?: Decoder(selectedPack).also { decoder = it }
-                val text = engine.transcribe({ stream.frames.take().takeUnless { it === stream.eos } }, { generation != id })
+                var shown = ""
+                var postedAt = 0L
+                val text = engine.transcribe({ stream.frames.take().takeUnless { it === stream.eos } }, { generation != id }) { preview, committed ->
+                    // Live captions are a preview only; throttle UI updates to about 10 per second.
+                    val now = SystemClock.uptimeMillis()
+                    if (preview != shown && (now - postedAt >= 80 || preview.isEmpty())) {
+                        shown = preview
+                        postedAt = now
+                        main.post { if (id == generation) partial(preview, committed) }
+                    }
+                }
                 main.post { if (id == generation) result(text) }
             } catch (_: Exception) {
                 decoder?.close()
