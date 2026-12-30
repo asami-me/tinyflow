@@ -3,6 +3,7 @@ package org.tinyflow
 
 import android.Manifest
 import android.app.*
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
@@ -13,6 +14,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.widget.Toast
+import androidx.core.content.edit
 import kotlinx.coroutines.flow.MutableStateFlow
 import java.util.concurrent.Executors
 import java.util.concurrent.ArrayBlockingQueue
@@ -41,6 +43,16 @@ class MicService : Service(), DictationController {
         private const val CHANNEL = "bubble"
         private const val STOP = "org.tinyflow.STOP"
         private const val RATE = 16000
+        private const val PREFS = "bubble_service"
+        private const val ENABLED = "enabled"
+
+        /** User intent, persisted so the bubble can return after an accessibility service rebind. */
+        fun enabled(context: Context): Boolean =
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(ENABLED, false)
+
+        fun setEnabled(context: Context, on: Boolean) {
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit { putBoolean(ENABLED, on) }
+        }
     }
 
     private val capture = Executors.newSingleThreadExecutor()
@@ -58,7 +70,12 @@ class MicService : Service(), DictationController {
     override fun onBind(intent: Intent?) = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == STOP || !BubbleService.connected.value) {
+        if (intent?.action == STOP) {
+            setEnabled(this, false)
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        if (!BubbleService.connected.value) {
             stopSelf()
             return START_NOT_STICKY
         }

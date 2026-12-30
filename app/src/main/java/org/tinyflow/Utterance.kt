@@ -82,9 +82,24 @@ internal object Utterance {
     fun normalizeForCommand(text: String): String =
         text.trim().replace(trailingPunctuation, "").trim().lowercase()
 
+    /**
+     * Leading separator for consecutive dictations into the same editor, using only what TinyFlow
+     * itself inserted. Never reads editor contents; commands and punctuation attach as spoken.
+     */
+    fun spacingBefore(previous: CharSequence, next: String): String {
+        if (previous.isEmpty() || next.isEmpty()) return ""
+        if (previous.last().isWhitespace() || next.first().isWhitespace()) return ""
+        val first = next.first()
+        return if (first.isLetterOrDigit() || first in "\"'\u201c\u2018(@#") " " else ""
+    }
+
+    /** Lowercase and drop trailing sentence punctuation for terminals and code fields. */
+    fun terminalText(raw: String): String =
+        raw.trim().replace(trailingPunctuation, "").trim().lowercase()
+
     /** Returns null when nothing should be inserted or executed. */
-    fun process(raw: String, commands: Boolean, replacements: List<ReplacementRule>): VoiceAction? {
-        var text = raw.trim()
+    fun process(raw: String, commands: Boolean, replacements: List<ReplacementRule>, terminal: Boolean = false): VoiceAction? {
+        var text = if (terminal) terminalText(raw) else raw.trim()
         for (rule in replacements) text = rule.apply(text).trim()
         if (text.isEmpty()) return null
         if (!commands) return VoiceAction.Text(text)

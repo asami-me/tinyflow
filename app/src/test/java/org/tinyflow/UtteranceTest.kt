@@ -58,4 +58,31 @@ class UtteranceTest {
         val rules = ReplacementRule.parse("full stop => period")
         assertEquals(VoiceAction.Text("."), Utterance.process("full stop", true, rules))
     }
+
+    @Test fun terminalModeLowercasesAndDropsTrailingPunctuationBeforeReplacements() {
+        val rules = ReplacementRule.parse("get status => git status")
+        assertEquals(VoiceAction.Text("echo hello world"),
+            Utterance.process("Echo Hello world...", true, emptyList(), terminal = true))
+        assertEquals(VoiceAction.Text("git status"),
+            Utterance.process("Get status.", true, rules, terminal = true))
+        assertEquals(VoiceAction.Enter, Utterance.process("Press enter.", true, emptyList(), terminal = true))
+        assertEquals(VoiceAction.Text("\n"), Utterance.process("New line.", true, emptyList(), terminal = true))
+        assertEquals(VoiceAction.Text("."), Utterance.process("Period.", true, emptyList(), terminal = true))
+    }
+
+    @Test fun terminalLikeRequiresTextWithoutSuggestions() {
+        assertTrue(isTerminalLike(0x80001))
+        assertFalse(isTerminalLike(0x00001))
+        assertFalse(isTerminalLike(0x00000))
+    }
+
+    @Test fun spacingSeparatesConsecutiveDictationsOnly() {
+        assertEquals(" ", Utterance.spacingBefore("Hello.", "World"))
+        assertEquals(" ", Utterance.spacingBefore("Hello", "\"quoted\""))
+        assertEquals("", Utterance.spacingBefore("", "Hello"))
+        assertEquals("", Utterance.spacingBefore("Hello ", "World"))
+        assertEquals("", Utterance.spacingBefore("Hello.", "\n"))
+        assertEquals("", Utterance.spacingBefore("Hello.", "."))
+        assertEquals("", Utterance.spacingBefore("Hello.", ""))
+    }
 }

@@ -18,6 +18,7 @@ import androidx.compose.ui.graphics.*
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.edit
 import kotlin.math.roundToInt
@@ -30,8 +31,10 @@ internal fun Segment(items: List<String>, selected: Int, onChange: (Int) -> Unit
             val on = selected == i
             Box(Modifier.weight(1f).background(if (on) colors.surface else Color.Transparent, CircleShape)
                 .selectable(on, role = Role.Tab) { if (!on) onChange(i) }
-                .heightIn(min = 44.dp).padding(6.dp), contentAlignment = Alignment.Center) {
-                Text(name, style = MaterialTheme.typography.labelLarge,
+                .heightIn(min = 44.dp).padding(horizontal = 2.dp, vertical = 6.dp),
+                contentAlignment = Alignment.Center) {
+                Text(name, style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
                     fontWeight = if (on) FontWeight.Bold else FontWeight.Medium,
                     color = if (on) colors.onSurface else colors.onSurfaceVariant)
             }

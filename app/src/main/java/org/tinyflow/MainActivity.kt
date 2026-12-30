@@ -67,6 +67,7 @@ class MainActivity : ComponentActivity() {
 
     private fun toggle(on: Boolean) {
         val service = Intent(this, MicService::class.java)
+        MicService.setEnabled(this, on)
         if (!on) stopService(service)
         else try {
             startForegroundService(service)
@@ -174,7 +175,7 @@ private fun Home(
                         .padding(horizontal = 13.dp, vertical = 6.dp))
             }
             Spacer(Modifier.height(16.dp))
-            Segment(listOf("Main", "Voice", "Appearance", "Guide"), page) { page = it; tick() }
+            Segment(listOf("Main", "Voice", "Style", "Guide"), page) { page = it; tick() }
             Spacer(Modifier.height(12.dp))
             val scroll = rememberScrollState()
             if (page == 3) {

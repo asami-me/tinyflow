@@ -19,9 +19,10 @@ Free, open-source, **100% offline voice dictation for Android** that floats abov
 | **Live captions** | While recording, a two-tone caption above the bubble shows finalized words in normal ink and in-progress guesses in accent colour. |
 | **Voice editing commands** | Whole-utterance commands: “new line”, “new paragraph”, “delete that”, “delete word”, “backspace”, “clear all”, “select all”, “copy”, “cut”, “paste”, “press enter”, “period”, “comma”, “question mark”, “exclamation mark”, and “literal …” escape. |
 | **Cleanup rules** | User-editable replacements in **Voice** tab: `phrase => replacement` or `re:pattern => replacement` (regex, `$1` groups). Runs before commands. |
+| **Terminal-friendly** | Fields that disable suggestions (Termius, code editors) get lowercased text with trailing sentence punctuation dropped; “press enter” sends a real Enter key. Consecutive dictations get a space when needed (without reading editor contents). |
 | **Faster inference** | Native glue pins the inference thread to the phone's fastest cores and sizes TinyASR worker threads to that cluster (up to 4), with 16 KB page alignment. |
 | **Own release build** | R8 minification, resource shrinking, non-debuggable release signed with your own keystore via untracked `keystore.properties`; ~6.5 MB APK. |
-| **Local CI + tests** | `./scripts/ci.sh` gate (tests, lint, debug + release APK verification) and 36 JVM tests: manifest privacy, bundled asset hashes, live-preview and command/replacement units. |
+| **Local CI + tests** | `./scripts/ci.sh` gate (tests, lint, debug + release APK verification) and 39 JVM tests: manifest privacy, bundled asset hashes, live-preview, spacing, terminal-mode and command/replacement units. |
 
 Inspired by ideas from [Lysan](https://github.com/jimskin03/lysan) / Kõnele (zero-INTERNET import flow, Kõnele-style voice commands, live captions). See [NOTICE](NOTICE).
 
@@ -54,6 +55,10 @@ Language packs are shared across languages that use the same model (e.g. English
 ### Voice editing (Voice tab)
 
 Commands work when the **entire utterance** is the command (case-insensitive, trailing punctuation ignored). Punctuation, capitalization and paragraph breaks are already produced on-device by TinyPar; commands and replacements run on the final transcript before insertion. Undo/delete commands operate only on text this service inserted in the current editor — TinyFlow never reads surrounding text.
+
+**Terminals and code fields:** when the focused field disables keyboard suggestions (Termius does), TinyFlow lowercases the transcript, strips trailing sentence punctuation, and sends “press enter” as a hardware Enter key so commands run. Recognition itself still comes from the same offline model, and replacement rules run after the terminal cleanup so you can map misheard words (e.g. `get status => git status`).
+
+**Spacing:** consecutive dictations into the same field get a space when the previous inserted text did not end with whitespace and the new text starts with a letter, digit or quote; TinyFlow uses only its own insertion history, never the editor contents.
 
 **Replacements** examples:
 

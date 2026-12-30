@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package org.tinyflow
 
+import android.Manifest
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.InputMethod
 import android.app.KeyguardManager
 import android.content.*
+import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Rect
 import android.hardware.*
@@ -134,6 +136,14 @@ class BubbleService : AccessibilityService() {
             addAction(Intent.ACTION_USER_PRESENT)
         }, RECEIVER_NOT_EXPORTED)
         connected.value = true
+        if (MicService.enabled(this) &&
+            checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED &&
+            Models.pack(this).ready) {
+            try {
+                startForegroundService(Intent(this, MicService::class.java))
+            } catch (_: RuntimeException) {
+            }
+        }
         scope.launch { snoozeUntil.collect { changeSnooze(it) } }
         scope.launch {
             MicService.running.collect { mic ->
@@ -266,13 +276,15 @@ class BubbleService : AccessibilityService() {
 
     private fun insert(text: String) {
         if (!processing) return
+        val info = inputMethod?.currentInputEditorInfo
         val valid = session.confirm(target())
         cancelDictation()
         if (!valid) {
             toast("Editor changed. Nothing inserted.")
             return
         }
-        val action = Utterance.process(text, VoicePrefs.commands(this), VoicePrefs.rules(this))
+        val terminal = isTerminalLike(info?.inputType ?: 0)
+        val action = Utterance.process(text, VoicePrefs.commands(this), VoicePrefs.rules(this), terminal)
         if (action == null) {
             toast("No speech detected. Try again.")
             return
@@ -289,8 +301,9 @@ class BubbleService : AccessibilityService() {
                 toast("Copy the transcript from TinyFlow.")
                 return
             }
-            connection.commitText(action.value, 1, null)
-            trackInserted(action.value)
+            val value = Utterance.spacingBefore(inserted, action.value) + action.value
+            connection.commitText(value, 1, null)
+            trackInserted(value)
             return
         }
         if (timedOut) return
@@ -353,7 +366,8 @@ class BubbleService : AccessibilityService() {
             VoiceAction.Enter -> {
                 val info = inputMethod?.currentInputEditorInfo
                 val actionId = info?.imeOptions?.and(EditorInfo.IME_MASK_ACTION) ?: EditorInfo.IME_ACTION_NONE
-                if (actionId != EditorInfo.IME_ACTION_NONE && actionId != EditorInfo.IME_ACTION_UNSPECIFIED) {
+                if (!isTerminalLike(info?.inputType ?: 0) &&
+                    actionId != EditorInfo.IME_ACTION_NONE && actionId != EditorInfo.IME_ACTION_UNSPECIFIED) {
                     connection.performEditorAction(actionId)
                 } else {
                     connection.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ENTER))

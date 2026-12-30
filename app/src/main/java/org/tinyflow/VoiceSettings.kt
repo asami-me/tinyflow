@@ -18,8 +18,8 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.edit
 
 private val commandReference = listOf(
-    "new line" to "\n",
-    "new paragraph" to "\n\n",
+    "new line" to "Insert a line break",
+    "new paragraph" to "Insert a blank line",
     "delete that" to "Remove the last inserted utterance",
     "delete word" to "Remove the previous word",
     "backspace" to "Delete one character",
@@ -39,7 +39,7 @@ internal fun VoiceSettings(tick: () -> Unit) {
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Text("Voice editing", style = MaterialTheme.typography.headlineSmall)
-        Text("Punctuation, capitalization and paragraphs already come from TinyPar on the device. The rules below run on the final transcript before it is inserted.",
+        Text("Punctuation, capitalization and paragraphs already come from TinyPar on the device. In terminals and code fields that disable suggestions, text is lowercased and trailing punctuation is dropped. The rules below run on the final transcript before it is inserted.",
             color = colors.onSurfaceVariant)
         Surface(shape = RoundedCornerShape(22.dp)) {
             Row(Modifier.fillMaxWidth().toggleable(commands, role = Role.Switch) {
@@ -59,11 +59,11 @@ internal fun VoiceSettings(tick: () -> Unit) {
             Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Commands", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                 commandReference.forEach { (name, detail) ->
-                    Row(Modifier.fillMaxWidth()) {
-                        Text(name, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium,
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text(name, Modifier.weight(4f), style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.Medium)
-                        Text(detail, style = MaterialTheme.typography.bodyMedium,
-                            color = colors.onSurfaceVariant, modifier = Modifier.padding(start = 10.dp))
+                        Text(detail, Modifier.weight(5f), style = MaterialTheme.typography.bodyMedium,
+                            color = colors.onSurfaceVariant)
                     }
                 }
                 Text("Use “literal …” to type command words verbatim.", style = MaterialTheme.typography.bodySmall,

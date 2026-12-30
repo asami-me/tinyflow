@@ -7,6 +7,11 @@ import kotlin.math.roundToInt
 /** A new editor session invalidates the previous one, even within the same app. */
 data class Target(val generation: Long, val windowId: Int, val app: String)
 
+/** Fields that ask the IME for raw input (terminals, code editors) get command-friendly text. */
+internal fun isTerminalLike(type: Int): Boolean =
+    type and InputType.TYPE_MASK_CLASS == InputType.TYPE_CLASS_TEXT &&
+        type and InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS != 0
+
 internal fun isEligible(type: Int): Boolean {
     if (type and InputType.TYPE_MASK_CLASS != InputType.TYPE_CLASS_TEXT) return false
     return when (type and InputType.TYPE_MASK_VARIATION) {
