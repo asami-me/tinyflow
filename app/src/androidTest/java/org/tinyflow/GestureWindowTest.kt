@@ -186,8 +186,10 @@ class GestureWindowTest {
                 bubble.show(1480)
                 assertEquals(dropped, y)
                 bubble.hide()
-                bubble.show(2050)
-                assertEquals(2050 - Math.round(8 * density), y + root.height)
+                // Place the keyboard top just above the bubble's bottom so the lift triggers at any density.
+                val keyboardTop = dropped + root.height - 1
+                bubble.show(keyboardTop)
+                assertEquals(keyboardTop - Math.round(8 * density), y + root.height)
                 bubble.show(1480)
                 bubble.show(1476)
                 val lifted = y
