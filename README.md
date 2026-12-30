@@ -20,6 +20,7 @@ Free, open-source, **100% offline voice dictation for Android** that floats abov
 | **Voice editing commands** | Whole-utterance commands: “new line”, “new paragraph”, “delete that”, “delete word”, “backspace”, “clear all”, “select all”, “copy”, “cut”, “paste”, “press enter”, “period”, “comma”, “question mark”, “exclamation mark”, and “literal …” escape. |
 | **Cleanup rules** | User-editable replacements in **Voice** tab: `phrase => replacement` or `re:pattern => replacement` (regex, `$1` groups). Runs before commands. |
 | **Terminal-friendly** | Fields that disable suggestions (Termius, code editors) get lowercased text with trailing sentence punctuation dropped; “press enter” sends a real Enter key. Consecutive dictations get a space when needed (without reading editor contents). |
+| **Lean always-ready** | Quick Settings tile toggles the bubble from anywhere; the ASR model unloads after 5 minutes idle and the bubble turns itself off after 30 minutes with the screen locked. |
 | **Faster inference** | Native glue pins the inference thread to the phone's fastest cores and sizes TinyASR worker threads to that cluster (up to 4), with 16 KB page alignment. |
 | **Own release build** | R8 minification, resource shrinking, non-debuggable release signed with your own keystore via untracked `keystore.properties`; ~6.5 MB APK. |
 | **Local CI + tests** | `./scripts/ci.sh` gate (tests, lint, debug + release APK verification) and 39 JVM tests: manifest privacy, bundled asset hashes, live-preview, spacing, terminal-mode and command/replacement units. |

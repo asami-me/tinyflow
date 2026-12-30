@@ -39,6 +39,7 @@ internal fun Guide(prefs: SharedPreferences, tick: () -> Unit) {
         listOf(
             "Switch to hands-free" to "While holding, slide toward the double arrow until the circle fills. Release and keep talking. Tap ✓ when you finish.",
             "Take a break" to "Drag the idle bubble to the sleep icon for a 10-minute pause. Shake your phone or tap Resume now on Main to wake it.",
+            "Start from anywhere" to "Add the TinyFlow tile to Quick Settings to turn the bubble on or off without opening the app. The bubble turns itself off after 30 minutes with the screen locked; tap the tile to bring it back. The speech model is unloaded after 5 minutes idle to save memory.",
             "Change languages" to "Tap Change on Main. Search by name, open the pack link in your browser and import the file once. The next recording uses your selection offline.",
             "Edit by voice" to "Open the Voice tab for spoken commands such as “delete that”, “new line” or “press enter”, and replacement rules for recurring mishearings. In terminals and code fields that disable suggestions, text is lowercased and trailing punctuation is dropped.",
             "Recover your words" to "If an app misses your dictation, open Main and copy the last transcript within two minutes, before starting another recording."

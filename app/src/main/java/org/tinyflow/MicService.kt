@@ -45,6 +45,7 @@ class MicService : Service(), DictationController {
         private const val RATE = 16000
         private const val PREFS = "bubble_service"
         private const val ENABLED = "enabled"
+        private const val IDLE_UNLOAD_MS = 5 * 60_000L
 
         /** User intent, persisted so the bubble can return after an accessibility service rebind. */
         fun enabled(context: Context): Boolean =
@@ -66,6 +67,20 @@ class MicService : Service(), DictationController {
     private var listening = false
     private var pending: Capture? = null
     private val expirePrime = Runnable { discardPrime() }
+    private val unload = Runnable {
+        val at = generation
+        inference.execute {
+            if (generation == at) {
+                decoder?.close()
+                decoder = null
+            }
+        }
+    }
+
+    private fun scheduleUnload() {
+        main.removeCallbacks(unload)
+        main.postDelayed(unload, IDLE_UNLOAD_MS)
+    }
 
     override fun onBind(intent: Intent?) = null
 
@@ -91,6 +106,7 @@ class MicService : Service(), DictationController {
         try {
             startForeground(1, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
             running.value = this
+            BubbleTileService.notifyChanged(this)
         } catch (_: SecurityException) {
             Toast.makeText(this, "Allow microphone access and start TinyFlow again.", Toast.LENGTH_LONG).show()
             stopSelf()
@@ -121,6 +137,7 @@ class MicService : Service(), DictationController {
 
     override fun prime() {
         if (pending != null || listening) return
+        main.removeCallbacks(unload)
         val stream = Capture(++generation)
         pending = stream
         main.postDelayed(expirePrime, 1000)
@@ -181,6 +198,7 @@ class MicService : Service(), DictationController {
     override fun dictate(level: (Float) -> Unit, result: (String) -> Unit, error: (String) -> Unit,
                          partial: (String, Int) -> Unit) {
         if (pending == null) prime()
+        main.removeCallbacks(unload)
         val stream = pending ?: return error("Microphone is busy.")
         pending = null
         main.removeCallbacks(expirePrime)
@@ -215,6 +233,7 @@ class MicService : Service(), DictationController {
                     }
                 }
                 main.post { if (id == generation) result(text) }
+                main.post { if (id == generation) scheduleUnload() }
             } catch (_: Exception) {
                 decoder?.close()
                 decoder = null
@@ -235,10 +254,12 @@ class MicService : Service(), DictationController {
         pending = null
         generation++
         finish()
+        scheduleUnload()
     }
 
     override fun onDestroy() {
         running.value = null
+        BubbleTileService.notifyChanged(this)
         generation++
         recording = false
         capture.shutdown()

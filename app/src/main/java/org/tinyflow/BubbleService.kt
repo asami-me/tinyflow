@@ -31,6 +31,7 @@ class BubbleService : AccessibilityService() {
         val recent = MutableStateFlow<String?>(null)
         private val expiry = Handler(Looper.getMainLooper())
         private val forget = Runnable { recent.value = null }
+        private const val LOCK_OFF_MS = 30 * 60_000L
         fun clearRecent() {
             expiry.removeCallbacks(forget)
             recent.value = null
@@ -97,7 +98,18 @@ class BubbleService : AccessibilityService() {
                 clearRecent()
                 clearInserted()
                 hide()
-            } else schedule()
+                main.removeCallbacks(lockOff)
+                main.postDelayed(lockOff, LOCK_OFF_MS)
+            } else {
+                main.removeCallbacks(lockOff)
+                schedule()
+            }
+        }
+    }
+    private val lockOff = Runnable {
+        if (MicService.running.value != null) {
+            MicService.setEnabled(this, false)
+            stopService(Intent(this, MicService::class.java))
         }
     }
 
@@ -148,6 +160,7 @@ class BubbleService : AccessibilityService() {
         scope.launch {
             MicService.running.collect { mic ->
                 if (mic == null) {
+                    main.removeCallbacks(lockOff)
                     resumeBubble()
                     hide()
                     bubble?.detach()
