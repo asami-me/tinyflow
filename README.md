@@ -20,6 +20,7 @@
 
 <p>
   <a href="#download">Download APK</a> •
+  <a href="#demo">Demo</a> •
   <a href="#screenshots">Screenshots</a> •
   <a href="#why-tinyflow">Why TinyFlow</a> •
   <a href="#gestures--controls">Gestures</a> •
@@ -31,6 +32,24 @@
 
 > [!NOTE]
 > TinyFlow is currently available for **Android (64-bit ARM, Android 13+)**. **PC support (Windows, macOS, Linux) is coming very soon.**
+
+---
+
+## Demo
+
+<p align="center">
+  <a href="docs/media/TinyFlow-Launch-X.mp4" title="Watch the 30-second TinyFlow overview">
+    <img src="docs/media/demo-poster.png" alt="Watch TinyFlow 30-second overview: offline dictation in Airplane Mode, one-handed gestures, 94 languages, and live appearance customization" width="100%" />
+  </a>
+</p>
+
+<p align="center">
+  <sub>
+    <strong>30-second overview</strong> — live Airplane Mode dictation floating above your keyboard (<code>Silero VAD → TinyASR INT4 → TinyPar</code>), one-handed gestures (hands-free lock, drag to cancel, snooze &amp; shake), 94 offline languages, and live appearance customization.
+    <br />
+    Click the preview above to watch <a href="docs/media/TinyFlow-Launch-X.mp4"><code>TinyFlow-Launch-X.mp4</code></a> (1080p60, 30s).
+  </sub>
+</p>
 
 ---
 
