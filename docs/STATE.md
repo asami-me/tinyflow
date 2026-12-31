@@ -23,15 +23,16 @@ later to fix a bug or add an enhancement. For code internals, see
 Housekeeping: the older private repo `asami-me/tinyflow-preclean-private` still exists; delete it
 from GitHub Settings when convenient. Do not rewrite public history.
 
-## Product focus and parked work
+## Product focus and workstreams
 
 - **Priority: mobile Android.** The goal is to make phone dictation — including Termius/SSH and
   working away from a desk — good enough that the Mac and foldable keyboard can stay home.
-  Fine-tuning and optimizing Android is the active workstream.
-- **macOS app: parked.** A native Swift/AppKit menu-bar + floating bubble app was scoped; no code
-  was committed. Local probe only: TinyASR built for `aarch64-apple-darwin` in an ignored
-  `build/tinyasr/` directory (Swift/Xcode exist on the machine). Revisit only if the user asks
-  after the mobile objective is met.
+  Fine-tuning and optimizing Android remains the primary workstream and waits on real-use
+  feedback.
+- **macOS app: active now.** Started after the v0.17.2 release because TinyASR is getting
+  traction and there is demand for a tiny native desktop companion. Plan, decisions, milestones
+  and M0 technical-spike brief live in [MACOS.md](MACOS.md); no macOS code is committed yet.
+  Local probe: TinyASR builds for `aarch64-apple-darwin`; Xcode 26.3 / Swift 6.2.4 available.
 - **Alternate ASR engines/modules: parked.** Design idea exists under “Extension points” in
   `ARCHITECTURE.md`; only pursue if real-use accuracy evidence warrants it. Likely candidates
   studied: whisper.cpp (multilingual/accuracy mode), sherpa-onnx, Vosk. Check model/license
@@ -39,8 +40,8 @@ from GitHub Settings when convenient. Do not rewrite public history.
 - **No LLM/GGUF rewrite in TinyFlow.** ColorOS AI Writer is an optional external rephrase path
   only; it is not integrated.
 - **iOS dropped.**
-- **Next input needed:** real-world use and feedback from the user/family. Let feedback drive
-  fixes rather than adding speculative features.
+- **Next inputs needed:** (1) real-world Android use and feedback from the user/family;
+  (2) execute the macOS M0 spike in `docs/MACOS.md` in a clean session.
 
 ## Version history
 

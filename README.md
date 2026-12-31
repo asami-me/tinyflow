@@ -8,7 +8,7 @@ Free, open-source, **100% offline voice dictation for Android** that floats abov
 
 Original TinyFlow by [@apowaf](https://github.com/apowaf) and contributors. Useful changes from this fork are offered back upstream as focused issues/PRs; the upstream project remains the canonical TinyFlow.
 
-**Docs:** [Architecture](docs/ARCHITECTURE.md) · [Project state, debugging & release checklist](docs/STATE.md) · [Building](docs/BUILDING.md)
+**Docs:** [Architecture](docs/ARCHITECTURE.md) · [Project state, debugging & release checklist](docs/STATE.md) · [Building](docs/BUILDING.md) · [macOS plan](docs/MACOS.md)
 
 - **No keyboard replacement** — keep Gboard, SwiftKey, HeliBoard, anything.
 - **No `INTERNET` permission** — provably offline, enforced by a unit test on the manifest.
