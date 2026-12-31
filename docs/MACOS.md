@@ -3,6 +3,12 @@
 Status: **active** (started after the Android v0.17.2 release; user wants a native macOS companion).
 Android remains the primary product; macOS reuses the same offline TinyASR stack and pack format.
 
+**Ownership & license decision:** build the macOS app from scratch in a **new public repo** with
+its own git history (not a GitHub fork of the GPL Android repo), authored fresh in Swift/AppKit
+and released under **GPL-3.0-or-later** for consistency with TinyFlow Android and to keep the
+community/copyleft ethos. Reuse only Apache-2.0 TinyASR (engine, runtime models, packs) with its
+license/NOTICE texts preserved. Public repo, public issues, simple contributions (no CLA).
+
 ## Product goal
 
 A tiny, native, menu-bar-resident macOS dictation app that floats above whatever app has focus —
@@ -37,6 +43,7 @@ no window clutter, no cloud, no keyboard replacement:
 | Threading | Dedicated high-QoS serial queue for inference; TinyASR threads set to performance-core count (`hw.perflevel0.physicalcpu`, 4 on this Mac) or GCD `dispatch_apply_f` |
 | Hotkey | Configurable global hotkey via Carbon `RegisterEventHotKey` (default `⌥⌘Space`) for hands-free toggle; bubble press-and-hold works without Input Monitoring. Keyboard hold-to-talk via event tap is optional later |
 | Insertion | Accessibility API `kAXSelectedTextAttribute`/value range; fail closed on secure fields; clipboard+⌘V fallback and restore; fallback Last dictation |
+| License / repo | **GPL-3.0-or-later**, new public repo (own git history; not a GitHub fork), fresh Swift code, TinyASR Apache-2.0 notices preserved |
 | Distribution | Local: ad-hoc/Apple Development signed `.app`; friends/family: Developer ID Application + notarized DMG (current machine has only Apple Development cert) |
 | Privacy/offline enforcement | No URLSession/Network framework; no network entitlement; local CI source scan + docs; packs only via browser/import |
 | macOS parked/alternate engines | Alternate ASR engines remain parked pending accuracy evidence; engine boundary designed for future |
@@ -125,9 +132,11 @@ if Developer ID available; DMG + SHA-256; tag/release. Do not commit build artif
 
 ## Quick resume brief (for a clean session)
 
-> Build TinyFlow for macOS in `~/GitHub/tinyflow` starting with M0 from `docs/MACOS.md`. Read
-> `docs/MACOS.md`, `docs/STATE.md`, `docs/ARCHITECTURE.md` and the Android `Utterance.kt` /
-> `Models.kt` / `TinyAsr.kt` / `tinyflow.c` as reference. Use the existing pinned TinyASR
-> revision and verified runtime assets. Do not commit secrets, packs, APKs or personal device
-> data. Start M0: SwiftPM skeleton, TinyASR arm64 static-lib link, real `say`-audio decode
-> test, bare menu-bar AX/clipboard insertion proof, measurements, then report before M1.
+> Create a new public repo for TinyFlow for macOS (own git history, not a fork of the GPL
+> Android repo), licensed GPL-3.0-or-later, fresh Swift/AppKit code, using only the pinned
+> Apache-2.0 TinyASR engine/assets with notices preserved. Read `docs/MACOS.md` here as the
+> plan (recreate plan/docs in the new repo), and reference Android `docs/ARCHITECTURE.md` /
+> feature behavior as a spec (write fresh Swift; do not copy Kotlin/C source). Start M0:
+> SwiftPM skeleton, TinyASR arm64 static-lib link, real `say`-audio decode test, bare
+> menu-bar AX/clipboard insertion proof, measurements, then report before M1. Do not commit
+> secrets, packs, APKs or personal device data.
