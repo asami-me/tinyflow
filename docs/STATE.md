@@ -9,7 +9,8 @@ later to fix a bug or add an enhancement. For code internals, see
 | Item | Value |
 | :--- | :--- |
 | Public repo | https://github.com/asami-me/tinyflow |
-| Latest GitHub Release | https://github.com/asami-me/tinyflow/releases/tag/v0.17.2 (`v0.17.3` built & verified on `main`, ready to tag/publish) |
+| Release | https://github.com/asami-me/tinyflow/releases/tag/v0.17.3 |
+| Release tag / commit | `v0.17.3` at `a320928811a235fa173ff2b5599c41d6290e9525` |
 | Version | `versionName = 0.17.3`, `versionCode = 20` |
 | APK asset | `app-release.apk` (10,490,471 bytes, ~10 MB) |
 | APK SHA-256 | `21e9c6704bbc036b7142bdeeae94cbe72fb14b7bb0bd33eb4951a850e4d34224` |
@@ -72,7 +73,7 @@ from GitHub Settings when convenient. Do not rewrite public history.
     preserve processed transcript in **Last dictation** (2 min) on reject, explicit toast/logs;
   - README update, version bump.
 - **Published release:** `v0.17.2` GitHub Release with signed APK and matching SHA-256.
-- **v0.17.3** (QA Round 2 fixes, shared pool, 2-pack LRU cache, live language flip & foldable polish):
+- `a320928` — **v0.17.3** (QA Round 2 fixes, shared pool, 2-pack LRU cache, live language flip & foldable polish):
   - **Shared native worker pool & low-CPU streaming:** `tinyflow.c` shares one refcounted C11/pthread
     worker pool across cached TinyASR models and TinyLID via `parallel_for` (eliminating per-model
     thread pools); `TinyAsr.start` defaults `lowCpu = true` for lighter live previews while keeping
@@ -91,6 +92,7 @@ from GitHub Settings when convenient. Do not rewrite public history.
     across `restarting = true`, fixed `onEou()` retry after hold→hands-free lock, fixed caption
     `forceLayout()` height measurement on 1→2-line growth, and expanded live captions to `320 dp`
     on wide/unfolded displays (`≥520 dp`).
+- **Published release:** `v0.17.3` GitHub Release with signed APK and matching SHA-256.
 
 ## Verification performed on v0.17.3
 
