@@ -60,6 +60,7 @@ class MicService : Service(), DictationController {
         private const val DETECT_MAX = 16000 * 5
         private const val DETECT_ACCEPT = 0.5f
         private const val DETECT_WAIT = 16000 * 4
+        private const val LID_MAX_SAMPLES = 16000 * 30
         private const val AUTO_FINISH_MS = 6_000L
 
         /** User intent, persisted so the bubble can return after an accessibility service rebind. */
@@ -116,22 +117,22 @@ class MicService : Service(), DictationController {
         }
         inference.execute {
             if (generation == at) {
-                closeDecoder()
-                unloadLid()
+                runCatching { closeDecoder() }
+                runCatching { unloadLid() }
             }
         }
     }
 
     private fun unloadLid() {
         if (lid != 0L) {
-            TinyAsr.lidUnload(lid)
+            runCatching { TinyAsr.lidUnload(lid) }
             lid = 0L
         }
         lidFailed = false
     }
 
     private fun closeDecoder() {
-        decoder?.close()
+        runCatching { decoder?.close() }
         decoder = null
         decoderPack = null
     }
@@ -156,7 +157,7 @@ class MicService : Service(), DictationController {
         return decoder!!
     }
 
-    private fun detectLanguage(app: Context, parts: List<ShortArray>, total: Int,
+    private fun detectLanguage(app: Context, parts: List<ShortArray>,
                                languages: List<Language>): Pair<Language?, Float> {
         if (lidFailed) return null to 0f
         if (lid == 0L) {
@@ -171,14 +172,26 @@ class MicService : Service(), DictationController {
                 return null to 0f
             }
         }
-        val pcm = ShortArray(total)
-        var offset = 0
-        for (part in parts) {
-            part.copyInto(pcm, offset)
-            offset += part.size
+        // Only the newest 30 s can matter to TinyLID (and the JNI wrapper caps at 30 s anyway).
+        // Copy a bounded tail instead of reallocating and copying the whole utterance on every poll;
+        // this also lets late speech after a long thinking pause be detected.
+        var available = 0
+        for (part in parts) available += part.size
+        val count = minOf(available, LID_MAX_SAMPLES)
+        if (count <= 0) return null to 0f
+        val pcm = ShortArray(count)
+        var write = count
+        for (i in parts.indices.reversed()) {
+            if (write == 0) break
+            val part = parts[i]
+            if (part.isEmpty()) continue
+            val take = minOf(part.size, write)
+            part.copyInto(pcm, write - take, part.size - take, part.size)
+            write -= take
         }
+        if (write != 0) return null to 0f
         val candidates = languages.joinToString(",") { it.code }
-        val detected = runCatching { TinyAsr.lidDetect(lid, pcm, total, candidates) }
+        val detected = runCatching { TinyAsr.lidDetect(lid, pcm, count, candidates) }
             .onFailure { Log.w("TinyFlow", "lidDetect failed", it) }
             .getOrDefault("")
         val code = detected.substringBefore('|').trim()
@@ -316,8 +329,10 @@ class MicService : Service(), DictationController {
                     frames.add(if (n == frame.size) frame else frame.copyOf(n))
                     main.post { if (id == generation && recording) stream.level?.invoke(amplitude) }
                 }
-            } catch (_: RuntimeException) {
-                fail("Microphone unavailable. Check access or close other recording apps.")
+            } catch (t: Throwable) {
+                Log.w("TinyFlow", "capture failed", t)
+                fail(if (t is OutOfMemoryError) "Not enough memory. Try a shorter recording."
+                    else "Microphone unavailable. Check access or close other recording apps.")
             } finally {
                 recorder?.release()
                 frames.offer(stream.eos)
@@ -402,7 +417,7 @@ class MicService : Service(), DictationController {
                             }
                         }
                         if (consumed >= nextCheck && sawAudio) {
-                            val (lang, score) = detectLanguage(app, buffered, total, orderedAuto)
+                            val (lang, score) = detectLanguage(app, buffered, orderedAuto)
                             lastCheckedTotal = total
                             if (lidFailed) break
                             if (lang != null) {
@@ -420,7 +435,7 @@ class MicService : Service(), DictationController {
                     }
                     if (generation != id) return@execute
                     if (chosen == null && !lidFailed && total > 0 && total != lastCheckedTotal) {
-                        val (lang, score) = detectLanguage(app, buffered, total, orderedAuto)
+                        val (lang, score) = detectLanguage(app, buffered, orderedAuto)
                         if (lang != null) {
                             latestLang = lang
                             latestScore = score
@@ -488,12 +503,14 @@ class MicService : Service(), DictationController {
                 main.post { if (id == generation) scheduleUnload() }
             } catch (_: EnginePaused) {
                 fail(EngineGuard.MESSAGE)
-            } catch (e: Exception) {
-                Log.w("TinyFlow", "dictate failed", e)
-                closeDecoder()
-                fail("Could not transcribe. Check your language model in TinyFlow.")
-            } catch (_: LinkageError) {
-                fail("TinyASR could not load on this device.")
+            } catch (t: Throwable) {
+                Log.w("TinyFlow", "dictate failed", t)
+                runCatching { closeDecoder() }
+                fail(when (t) {
+                    is LinkageError -> "TinyASR could not load on this device."
+                    is OutOfMemoryError -> "Not enough memory. Try a shorter recording."
+                    else -> "Could not transcribe. Check your language model in TinyFlow."
+                })
             }
         }
     }
@@ -520,8 +537,8 @@ class MicService : Service(), DictationController {
             generation++
             finish()
             inference.execute {
-                closeDecoder()
-                unloadLid()
+                runCatching { closeDecoder() }
+                runCatching { unloadLid() }
             }
         }
     }
@@ -533,8 +550,8 @@ class MicService : Service(), DictationController {
         recording = false
         capture.shutdown()
         inference.execute {
-            closeDecoder()
-            unloadLid()
+            runCatching { closeDecoder() }
+            runCatching { unloadLid() }
         }
         inference.shutdown()
         main.removeCallbacksAndMessages(null)

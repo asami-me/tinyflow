@@ -11,6 +11,7 @@ import android.hardware.*
 import android.os.SystemClock
 import android.os.Handler
 import android.os.Looper
+import android.util.Log
 import android.view.Choreographer
 import android.view.KeyEvent
 import android.view.WindowManager
@@ -34,6 +35,8 @@ class BubbleService : AccessibilityService() {
         private const val CONFIG_GRACE_MS = 3500L
         private const val EDITOR_GRACE_MS = 800L
         private const val REBIND_GRACE_MS = 2500L
+        private const val TARGET_GRACE_MS = 2000L
+        private const val INSERT_GRACE_MS = 1200L
         fun clearRecent() {
             expiry.removeCallbacks(forget)
             recent.value = null
@@ -112,10 +115,13 @@ class BubbleService : AccessibilityService() {
     private var sessionWidth = 0
     private var sessionHeight = 0
     private var rebindUntil = 0L
+    private var targetLostAt = 0L
     private var pressedEditor: Target? = null
     private var bubble: FloatingBubble? = null
     private var sounds: InteractionSounds? = null
     private var processing = false
+    private var pendingInsert: String? = null
+    private var insertUntil = 0L
     private val choreographer by lazy { Choreographer.getInstance() }
     private var scheduled = false
     private val refresh = Choreographer.FrameCallback {
@@ -179,23 +185,32 @@ class BubbleService : AccessibilityService() {
     override fun onCreateInputMethod() = object : InputMethod(this) {
         override fun onStartInput(attribute: EditorInfo, restarting: Boolean) {
             super.onStartInput(attribute, restarting)
-            editorChanged()
+            editorChanged(restarting)
         }
 
         override fun onFinishInput() {
             super.onFinishInput()
-            editorChanged()
+            editorChanged(false)
         }
     }
 
-    private fun editorChanged() {
+    private fun editorChanged(restarting: Boolean = false) {
         generation++
         bubble?.resetTouch()
         if (session.active) {
-            // Fold/unfold restarts the IME and bumps the generation/window id. Keep the session
-            // alive briefly; update() rebinds it if the same logical field comes back.
+            Log.w("TinyFlow", "editorChanged active restarting=$restarting reconfig=$reconfiguring")
+            // Fold/unfold or an IME restart bumps generation/window id. Keep the session alive
+            // briefly; update() rebinds it if the same logical field comes back.
             pendingEditorChange = true
-            if (!reconfiguring) {
+            if (reconfiguring) {
+                // configSettle is already armed by enterReconfig().
+            } else if (restarting) {
+                val deadline = SystemClock.elapsedRealtime() + REBIND_GRACE_MS
+                if (deadline > rebindUntil) rebindUntil = deadline
+                main.removeCallbacks(editorSettle)
+                main.removeCallbacks(rebindCheck)
+                main.postDelayed(rebindCheck, REBIND_GRACE_MS)
+            } else {
                 main.removeCallbacks(editorSettle)
                 main.postDelayed(editorSettle, EDITOR_GRACE_MS)
             }
@@ -282,6 +297,11 @@ class BubbleService : AccessibilityService() {
     }
     private val retry: Runnable = Runnable { schedule() }
     private val rebindCheck: Runnable = Runnable {
+        if (session.active && processing) {
+            main.removeCallbacks(rebindCheck)
+            main.postDelayed(rebindCheck, 200L)
+            return@Runnable
+        }
         rebindUntil = 0L
         if (session.active && pendingEditorChange && !reconfiguring) {
             val current = target()
@@ -305,7 +325,7 @@ class BubbleService : AccessibilityService() {
     }
     private val reveal = Runnable {
         if (target() == null) {
-            if (session.active && settling()) {
+            if (session.active) {
                 main.removeCallbacks(retry)
                 main.postDelayed(retry, 120L)
             } else hide()
@@ -319,6 +339,11 @@ class BubbleService : AccessibilityService() {
 
     private val editorSettle: Runnable = Runnable {
         if (!pendingEditorChange || reconfiguring || !session.active) return@Runnable
+        if (processing) {
+            main.removeCallbacks(editorSettle)
+            main.postDelayed(editorSettle, 200L)
+            return@Runnable
+        }
         val grace = rebindUntil - SystemClock.elapsedRealtime()
         if (grace > 0L) {
             main.removeCallbacks(editorSettle)
@@ -326,12 +351,17 @@ class BubbleService : AccessibilityService() {
             return@Runnable
         }
         clearInserted()
-        cancelDictation()
+        cancelDictation("Editor changed. Nothing inserted.")
         schedule()
     }
 
     private val configSettle: Runnable = Runnable {
         if (!session.active || !(reconfiguring || pendingEditorChange)) return@Runnable
+        if (processing) {
+            main.removeCallbacks(configSettle)
+            main.postDelayed(configSettle, 200L)
+            return@Runnable
+        }
         val current = target()
         val original = session.target
         if (current != null && original != null && original.sameEditor(current)) {
@@ -364,6 +394,7 @@ class BubbleService : AccessibilityService() {
 
     private fun enterReconfig() {
         rememberDisplay()
+        clearTargetLoss()
         reconfiguring = true
         pendingEditorChange = false
         main.removeCallbacks(editorSettle)
@@ -378,9 +409,29 @@ class BubbleService : AccessibilityService() {
         bubble?.resetBounds()
     }
 
+    private fun clearTargetLoss() {
+        targetLostAt = 0L
+        main.removeCallbacks(targetLostCheck)
+    }
+
+    private val targetLostCheck: Runnable = Runnable {
+        targetLostAt = 0L
+        if (session.active && target() == null) {
+            if (processing) {
+                main.removeCallbacks(targetLostCheck)
+                main.postDelayed(targetLostCheck, 200L)
+                return@Runnable
+            }
+            Log.w("TinyFlow", "target lost past grace")
+            clearInserted()
+            cancelDictation("Editor changed. Nothing inserted.")
+        } else schedule()
+    }
+
     private fun finishRebind(current: Target) {
         session.retarget(current)
         rememberDisplay()
+        clearTargetLoss()
         reconfiguring = false
         pendingEditorChange = false
         rebindUntil = SystemClock.elapsedRealtime() + REBIND_GRACE_MS
@@ -395,13 +446,39 @@ class BubbleService : AccessibilityService() {
         if (session.active && displayChanged()) enterReconfig()
         val current = target()
         if (current == null) {
-            if (session.active && settling()) {
-                main.removeCallbacks(retry)
-                main.postDelayed(retry, 120L)
+            if (session.active) {
+                if (processing) {
+                    main.removeCallbacks(retry)
+                    main.postDelayed(retry, 120L)
+                    return
+                }
+                if (settling()) {
+                    main.removeCallbacks(retry)
+                    main.postDelayed(retry, 120L)
+                    return
+                }
+                val now = SystemClock.elapsedRealtime()
+                if (targetLostAt == 0L) {
+                    targetLostAt = now
+                    Log.w("TinyFlow", "target momentarily missing; waiting up to ${TARGET_GRACE_MS}ms")
+                    main.removeCallbacks(targetLostCheck)
+                    main.postDelayed(targetLostCheck, TARGET_GRACE_MS)
+                }
+                if (now - targetLostAt < TARGET_GRACE_MS) {
+                    main.removeCallbacks(retry)
+                    main.postDelayed(retry, 120L)
+                    return
+                }
+                targetLostAt = 0L
+                Log.w("TinyFlow", "target lost past grace")
+                clearInserted()
+                cancelDictation("Editor changed. Nothing inserted.")
+                schedule()
                 return
             }
             return hide()
         }
+        if (session.active && targetLostAt != 0L) clearTargetLoss()
         if (session.active) {
             val original = session.target
             if (original != current) {
@@ -410,9 +487,16 @@ class BubbleService : AccessibilityService() {
                 if (movedDisplay && !canRetarget()) enterReconfig()
                 if (canRetarget() && original != null && original.sameEditor(current)) {
                     finishRebind(current)
+                } else if (processing) {
+                    // A transcript is being finalized; let attemptInsert resolve the target and
+                    // preserve the text instead of cancelling silently under it.
+                    main.removeCallbacks(retry)
+                    main.postDelayed(retry, 120L)
+                    return
                 } else {
+                    Log.w("TinyFlow", "editor target changed; cancelling active dictation")
                     clearInserted()
-                    cancelDictation()
+                    cancelDictation("Editor changed. Nothing inserted.")
                     return
                 }
             } else if (reconfiguring || pendingEditorChange) {
@@ -455,6 +539,11 @@ class BubbleService : AccessibilityService() {
         main.removeCallbacks(rebindCheck)
         session.start(current)
         rememberDisplay()
+        clearTargetLoss()
+        pendingInsert = null
+        insertUntil = 0L
+        main.removeCallbacks(insertRetry)
+        processing = false
         timedOut = false
         clearRecent()
         bubble?.listening(true)
@@ -504,44 +593,117 @@ class BubbleService : AccessibilityService() {
     }
 
     private fun insert(text: String) {
-        if (!processing) return
-        val info = inputMethod?.currentInputEditorInfo
-        val valid = session.confirm(target())
-        cancelDictation()
-        if (!valid) {
-            toast("Editor changed. Nothing inserted.")
+        if (!processing) {
+            Log.w("TinyFlow", "insert ignored: not processing")
             return
         }
+        pendingInsert = text
+        insertUntil = SystemClock.elapsedRealtime() + INSERT_GRACE_MS
+        main.removeCallbacks(insertRetry)
+        attemptInsert()
+    }
+
+    private val insertRetry: Runnable = Runnable { attemptInsert() }
+
+    private fun rejectInsert(text: String, info: EditorInfo?, reason: String) {
+        pendingInsert = null
+        insertUntil = 0L
+        main.removeCallbacks(insertRetry)
+        cancelDictation()
         val terminal = isTerminalLike(info?.inputType ?: 0)
         val action = Utterance.process(text, VoicePrefs.commands(this), VoicePrefs.rules(this), terminal,
             fillersEnabled())
+        if (action is VoiceAction.Text) {
+            recent.value = action.value
+            expiry.removeCallbacks(forget)
+            expiry.postDelayed(forget, 120_000)
+        }
+        Log.w("TinyFlow", "insert rejected: $reason, text=${action is VoiceAction.Text}")
+        toast(if (action is VoiceAction.Text) "Editor changed. Copy your transcript from TinyFlow."
+            else "Editor changed. Nothing inserted.")
+    }
+
+    private fun deferOrRejectInsert(text: String, info: EditorInfo?, reason: String, definite: Boolean) {
+        if (!definite && SystemClock.elapsedRealtime() < insertUntil) {
+            main.removeCallbacks(insertRetry)
+            main.postDelayed(insertRetry, 80L)
+            return
+        }
+        rejectInsert(text, info, reason)
+    }
+
+    private fun attemptInsert() {
+        val text = pendingInsert ?: return
+        if (!processing || !session.active) {
+            pendingInsert = null
+            insertUntil = 0L
+            return
+        }
+        val current = target()
+        val original = session.target
+        val info = inputMethod?.currentInputEditorInfo
+        val connection = inputMethod?.currentInputConnection
+        val sameEditor = current != null && original != null && original.sameEditor(current)
+        val matches = current != null && original != null &&
+            (current == original || (sameEditor && canRetarget()))
+        if (!matches) {
+            val definite = current != null && !sameEditor
+            deferOrRejectInsert(text, info, if (definite) "editor changed" else "target missing",
+                definite)
+            return
+        }
+        if (connection == null) {
+            deferOrRejectInsert(text, info, "no input connection", false)
+            return
+        }
+        pendingInsert = null
+        insertUntil = 0L
+        main.removeCallbacks(insertRetry)
+        if (current != original) {
+            Log.w("TinyFlow", "insert retargeted same editor")
+            session.retarget(current)
+        }
+        val valid = session.confirm(current)
+        cancelDictation()
+        val terminal = isTerminalLike(info?.inputType ?: 0)
+        val action = Utterance.process(text, VoicePrefs.commands(this), VoicePrefs.rules(this), terminal,
+            fillersEnabled())
+        if (action is VoiceAction.Text) {
+            recent.value = action.value
+            expiry.removeCallbacks(forget)
+            expiry.postDelayed(forget, 120_000)
+        }
+        if (!valid) {
+            Log.w("TinyFlow", "insert rejected: confirm failed, text=${action is VoiceAction.Text}")
+            toast(if (action is VoiceAction.Text) "Editor changed. Copy your transcript from TinyFlow."
+                else "Editor changed. Nothing inserted.")
+            return
+        }
         if (action == null) {
+            Log.w("TinyFlow", "insert skipped: no speech")
             toast("No speech detected. Try again.")
             return
         }
-        val connection = inputMethod?.currentInputConnection
         if (action is VoiceAction.Text) {
-            recent.value = action.value
-            expiry.postDelayed(forget, 120_000)
             if (timedOut) {
+                Log.w("TinyFlow", "insert skipped: five-minute limit")
                 toast("Five-minute limit reached. Copy your text from TinyFlow within two minutes.")
                 return
             }
-            if (connection == null) {
-                toast("Copy the transcript from TinyFlow.")
-                return
-            }
             val value = Utterance.spacingBefore(inserted, action.value) + action.value
-            connection.commitText(value, 1, null)
-            trackInserted(value)
+            runCatching { connection.commitText(value, 1, null) }.onSuccess {
+                trackInserted(value)
+            }.onFailure {
+                Log.w("TinyFlow", "insert commit failed", it)
+                toast("Could not insert text. Copy your transcript from TinyFlow.")
+            }
             return
         }
         if (timedOut) return
-        if (connection == null) {
-            toast("Editor changed. Nothing inserted.")
-            return
+        runCatching { runCommand(connection, action) }.onFailure {
+            Log.w("TinyFlow", "command failed", it)
+            toast("Could not complete the command. Copy your transcript from TinyFlow.")
         }
-        runCommand(connection, action)
     }
 
     private fun runCommand(connection: InputMethod.AccessibilityInputConnection, action: VoiceAction) {
@@ -609,15 +771,21 @@ class BubbleService : AccessibilityService() {
     }
 
     private fun cancelDictation(message: String? = null) {
+        if (session.active) Log.w("TinyFlow", "cancelDictation active processing=$processing reason=${message ?: "silent"}")
         main.removeCallbacks(timeout)
         main.removeCallbacks(configSettle)
         main.removeCallbacks(editorSettle)
         main.removeCallbacks(retry)
         main.removeCallbacks(rebindCheck)
+        main.removeCallbacks(targetLostCheck)
+        main.removeCallbacks(insertRetry)
+        pendingInsert = null
+        insertUntil = 0L
         if (pendingEditorChange && !canRetarget()) clearInserted()
         reconfiguring = false
         pendingEditorChange = false
         rebindUntil = 0L
+        targetLostAt = 0L
         session.cancel()
         processing = false
         MicService.running.value?.cancel()

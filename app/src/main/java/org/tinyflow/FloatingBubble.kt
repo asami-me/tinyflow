@@ -14,6 +14,7 @@ import android.text.Spanned
 import android.text.StaticLayout
 import android.text.TextUtils
 import android.text.style.ForegroundColorSpan
+import android.util.Log
 import android.view.*
 import android.view.WindowManager.LayoutParams
 import android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING
@@ -121,6 +122,22 @@ internal class FloatingBubble(
     private var captionValue = ""
     private var captionCommitted = 0
     private val captionGap = dp(6)
+    private fun addOverlay(view: View, params: LayoutParams): Boolean =
+        runCatching { wm.addView(view, params) }.onFailure {
+            Log.w("TinyFlow", "add overlay failed", it)
+        }.isSuccess
+
+    private fun updateOverlay(view: View, params: LayoutParams) {
+        runCatching { wm.updateViewLayout(view, params) }.onFailure {
+            Log.w("TinyFlow", "update overlay failed", it)
+        }
+    }
+
+    private fun removeOverlay(view: View) {
+        runCatching { wm.removeViewImmediate(view) }.onFailure {
+            Log.w("TinyFlow", "remove overlay failed", it)
+        }
+    }
     private var attached = false
     private var visible = false
     private var active = false
@@ -337,13 +354,13 @@ internal class FloatingBubble(
             captionParams.height = height
             captionParams.x = x
             captionParams.y = y
-            if (changed) wm.updateViewLayout(caption, captionParams)
+            if (changed) updateOverlay(caption, captionParams)
         } else {
             captionParams.width = wide
             captionParams.height = height
             captionParams.x = x
             captionParams.y = y
-            wm.addView(caption, captionParams)
+            if (!addOverlay(caption, captionParams)) return
             captionAttached = true
         }
         if (caption.visibility != View.VISIBLE) caption.visibility = View.VISIBLE
@@ -359,13 +376,13 @@ internal class FloatingBubble(
         if (x == captionParams.x && y == captionParams.y) return
         captionParams.x = x
         captionParams.y = y
-        wm.updateViewLayout(caption, captionParams)
+        updateOverlay(caption, captionParams)
     }
 
     private fun hideCaption() {
         if (!captionAttached) return
         caption.visibility = View.GONE
-        wm.removeViewImmediate(caption)
+        removeOverlay(caption)
         captionAttached = false
     }
 
@@ -454,7 +471,7 @@ internal class FloatingBubble(
         if (attached) return
         measureScreen()
         applyStyle()
-        wm.addView(row, params)
+        if (!addOverlay(row, params)) return
         attached = true
         prefs.registerOnSharedPreferenceChangeListener(preferenceListener)
     }
@@ -536,7 +553,7 @@ internal class FloatingBubble(
         captionCommitted = 0
         hideCaption()
         prefs.unregisterOnSharedPreferenceChangeListener(preferenceListener)
-        if (attached) wm.removeViewImmediate(row)
+        if (attached) removeOverlay(row)
         attached = false
         resetBounds()
     }
@@ -548,7 +565,7 @@ internal class FloatingBubble(
         params.y = screen.top + position.top(screen.height(), params.height)
         if (!slide || !visible || targetX == params.x || !ValueAnimator.areAnimatorsEnabled()) {
             params.x = targetX
-            if (attached) wm.updateViewLayout(row, params)
+            if (attached) updateOverlay(row, params)
             positionCaption()
             return
         }
@@ -559,7 +576,7 @@ internal class FloatingBubble(
                 val left = frame.animatedValue as Int
                 if (left != params.x && attached) {
                     params.x = left
-                    wm.updateViewLayout(row, params)
+                    updateOverlay(row, params)
                     positionCaption()
                 }
             }
@@ -604,7 +621,7 @@ internal class FloatingBubble(
     private fun dismissTarget() {
         if (!revealed) return
         cross.animate().cancel()
-        wm.removeViewImmediate(cross)
+        removeOverlay(cross)
         revealed = false
         armed = false
     }
@@ -651,8 +668,7 @@ internal class FloatingBubble(
             target.title = if (sleep) "TinyFlow snooze" else "TinyFlow cancel"
             target.x = centerX - target.width / 2
             target.y = centerY - target.height / 2
-            wm.addView(cross, target)
-            revealed = true
+            revealed = addOverlay(cross, target)
         }
 
         // Move the existing recording window without updating the saved dock position.
@@ -665,7 +681,7 @@ internal class FloatingBubble(
             params.width = bubbleSize
             params.x = left
             params.y = top
-            wm.updateViewLayout(row, params)
+            updateOverlay(row, params)
             positionCaption()
         }
     }
@@ -747,7 +763,7 @@ internal class FloatingBubble(
         if (left != params.x || top != params.y) {
             params.x = left
             params.y = top
-            wm.updateViewLayout(row, params)
+            updateOverlay(row, params)
             positionCaption()
         }
     }

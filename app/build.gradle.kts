@@ -13,8 +13,8 @@ android {
         applicationId = "org.tinyflow"
         minSdk = 33
         targetSdk = 36
-        versionCode = 18
-        versionName = "0.17.1"
+        versionCode = 19
+        versionName = "0.17.2"
         ndk { abiFilters += "arm64-v8a" }
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
