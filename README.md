@@ -2,9 +2,11 @@
   <img src="docs/images/hero-dark.png" alt="TinyFlow — offline voice dictation for Android" width="100%">
 </p>
 
-# TinyFlow (personal fork) · v0.17.1
+# TinyFlow (independent fork) · v0.17.1
 
-Free, open-source, **100% offline voice dictation for Android** that floats above the keyboard you already use. Forked from [apowaf/TinyFlow](https://github.com/apowaf/TinyFlow) (GPL-3.0-or-later), powered by [TinyASR](https://github.com/dkaraush/tinyasr).
+Free, open-source, **100% offline voice dictation for Android** that floats above the keyboard you already use. An independent, unofficial fork of [apowaf/TinyFlow](https://github.com/apowaf/TinyFlow) maintained by [@asami-me](https://github.com/asami-me), released under the same GPL-3.0-or-later license and powered by [TinyASR](https://github.com/dkaraush/tinyasr).
+
+Original TinyFlow by [@apowaf](https://github.com/apowaf) and contributors. Useful changes from this fork are offered back upstream as focused issues/PRs; the upstream project remains the canonical TinyFlow.
 
 - **No keyboard replacement** — keep Gboard, SwiftKey, HeliBoard, anything.
 - **No `INTERNET` permission** — provably offline, enforced by a unit test on the manifest.
@@ -35,9 +37,9 @@ Inspired by ideas from [Lysan](https://github.com/jimskin03/lysan) / Kõnele (ze
 
 ---
 
-## Install on the OnePlus 15 (or any arm64 Android 13+ phone)
+## Install on an arm64 Android 13+ phone
 
-1. **Install** `app-release.apk` from the build artifacts (or CI). Your own build is signed with your key.
+1. **Install** `app-release.apk` from the build artifacts (or CI). Release APKs from this fork are signed with a different key than upstream TinyFlow, so uninstall the upstream app first before installing this build.
 2. **Download a language pack** in the browser: on Main tap **Change**, pick a language (English uses `en-ru-uk.tzf.gz`, ~32 MiB), tap **Open pack link**, save the `.gz` file from Hugging Face.
 3. **Import it**: return to TinyFlow and tap **Import file**, choose the downloaded `.tzf.gz` from Downloads. TinyFlow checks size and SHA-256, unpacks to private storage and selects the language. Add more packs the same way, then use **Change → Auto-detect** to detect between them (e.g. English and Arabic (Egypt)); **Change → Packs** can verify or delete installed packs.
 4. **Permissions**: allow microphone, then enable **TinyFlow** in Accessibility. On Android 13+ sideloaded APKs: **App info → ⋮ → Allow restricted settings** first if the toggle is greyed out.

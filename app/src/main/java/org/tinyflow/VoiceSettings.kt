@@ -111,7 +111,7 @@ internal fun VoiceSettings(tick: () -> Unit) {
                     contextWords = it
                     prefs.edit { putString(VoicePrefs.CONTEXT, it) }
                 }, Modifier.fillMaxWidth().padding(top = 10.dp), minLines = 2,
-                    placeholder = { Text("git status, ssh, kubectl, Ahmeds-Mac-mini, TinyFlow") },
+                    placeholder = { Text("git status, ssh, kubectl, my-server, TinyFlow") },
                     shape = RoundedCornerShape(18.dp))
             }
         }
