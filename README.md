@@ -2,7 +2,7 @@
   <img src="docs/images/hero-dark.png" alt="TinyFlow — offline voice dictation for Android" width="100%">
 </p>
 
-# TinyFlow (independent fork) · v0.17.2
+# TinyFlow (independent fork) · v0.17.3
 
 Free, open-source, **100% offline voice dictation for Android** that floats above the keyboard you already use. An independent, unofficial fork of [apowaf/TinyFlow](https://github.com/apowaf/TinyFlow) maintained by [@asami-me](https://github.com/asami-me), released under the same GPL-3.0-or-later license and powered by [TinyASR](https://github.com/dkaraush/tinyasr).
 
@@ -20,21 +20,21 @@ Original TinyFlow by [@apowaf](https://github.com/apowaf) and contributors. Usef
 | :--- | :--- |
 | **Offline proof** | `android.permission.INTERNET` removed. Language packs are imported from a file you download in your browser; exact size + SHA-256 checked before use. |
 | **Zero-setup runtime models** | Silero VAD, TinyPar and TinyLID are bundled and verified on import (~7 MB), so only one language pack file is needed. |
-| **Auto-detect language** | Pick languages in **Change** and turn on **Auto-detect** for English + Arabic (Egypt) or any other imported packs. TinyLID identifies the spoken language from the first ~1.5 s of speech and TinyASR switches model before decoding; the same language handles the whole utterance. |
+| **Auto-detect language** | Pick languages in **Change** and turn on **Auto-detect** for English + Arabic (Egypt) or any other imported packs (requires ≥2 distinct language groups). TinyLID identifies the spoken language from the first ~1.5 s of speech; on ≥6 GB RAM devices TinyFlow caches up to 2 packs in RAM for instant switches, shows the detected language (`EN ⇄` / `AR ⇄`) on the live caption, and lets you tap the caption while hands-free to flip languages and re-decode the utterance. |
 | **Context words** | Add names, commands and jargon in **Voice → Context words**; TinyASR biases its decoding toward them (e.g. `git status`, `ssh`, hostnames). |
 | **Take your time** | Recording stays open while you pause to think; tap **✓** when you finish. Optional **Finish after long pause** waits 6 s of silence and is off by default. Hold-to-talk still finishes on release. |
 | **Foldable-friendly** | Unfold/fold or rotate while dictating: the active session, bubble and live caption move to the new display without losing your recording, and the test-field draft survives activity recreation. |
 | **Resilient insertion** | If the editor briefly loses focus or its input connection restarts while you finish, TinyFlow waits briefly and re-binds the same logical field instead of dropping the dictation; if the field truly changed, the transcript is kept in **Last dictation** for two minutes so you can copy it. |
 | **Remove fillers** | Conservative on-device cleanup drops hesitation sounds (“um”, “uh”, “erm”, “اممم”, and two-meem “امم” beside a pause comma) and nearby commas/spaces without rewording; English/Arabic only, so other language packs are untouched. Ambiguous Arabic words like “يعني” stay unless you add a replacement rule. Toggle in **Voice**. |
 | **Pack manager** | **Change → Packs** lists imported packs with Verify (SHA-256), Delete, and **Reset speech engine** recovery after a bad crash. |
-| **Live captions** | While recording, a two-tone caption above the bubble shows finalized words in normal ink and in-progress guesses in accent colour. On long dictations it follows the newest two lines instead of freezing on the first words. |
+| **Live captions** | While recording, a two-tone caption above the bubble shows finalized words in normal ink and in-progress guesses in accent colour (`320 dp` wide on unfolded foldables/landscape, compact on phones). On long dictations it follows the newest two lines instead of freezing on the first words. |
 | **Voice editing commands** | Whole-utterance commands: “new line”, “new paragraph”, “delete that”, “delete word”, “backspace”, “clear all”, “select all”, “copy”, “cut”, “paste”, “press enter”, “period”, “comma”, “question mark”, “exclamation mark”, and “literal …” escape. |
 | **Cleanup rules** | User-editable replacements in **Voice** tab: `phrase => replacement` or `re:pattern => replacement` (regex, `$1` groups). Runs before commands. |
 | **Terminal-friendly** | Fields that disable suggestions (Termius, code editors) get lowercased text with trailing sentence punctuation dropped while preserving command dot tokens (`.`, `..`, `.env`); “press enter” sends a real Enter key. Consecutive dictations get a space when needed (without reading editor contents). |
 | **Lean always-ready** | Quick Settings tile toggles the bubble from anywhere; the ASR model unloads after 5 minutes idle and the bubble turns itself off after 30 minutes with the screen locked. |
-| **Faster inference** | Native glue pins the inference thread to the phone's fastest cores and sizes TinyASR worker threads to that cluster (up to 4), with 16 KB page alignment. |
+| **Faster inference** | Native glue pins inference to the phone's fastest cores with one shared C11/pthread worker pool across cached decoders and TinyLID (up to 4 threads), uses low-CPU streaming previews with full `beam=4` finalization, aligns capture to TinyASR's native 40 ms frames, and links with 16 KB page alignment. |
 | **Own release build** | R8 minification, resource shrinking, non-debuggable release signed with your own keystore via untracked `keystore.properties`; ~10 MB APK. |
-| **Local CI + tests** | `./scripts/ci.sh` gate (tests, lint, androidTest compile, debug + release APK verification) and 47 JVM tests: manifest privacy, bundled asset hashes, live-preview, end-of-turn, spacing, filler removal, terminal-mode and command/replacement units. |
+| **Local CI + tests** | `./scripts/ci.sh` gate (tests, lint, androidTest compile, debug + release APK verification) and 49 JVM tests: manifest privacy, bundled asset hashes, live-preview, end-of-turn, spacing, filler removal, terminal-mode, language/session and command/replacement units. |
 
 Inspired by ideas from [Lysan](https://github.com/jimskin03/lysan) / Kõnele (zero-INTERNET import flow, Kõnele-style voice commands, live captions). See [NOTICE](NOTICE).
 

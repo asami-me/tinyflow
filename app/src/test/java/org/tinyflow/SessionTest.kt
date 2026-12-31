@@ -55,10 +55,11 @@ class SessionTest {
 
     @Test fun retargetKeepsActiveDictationOnSameEditor() {
         val test = Session()
-        val moved = initial.copy(generation = 9L, windowId = 7, inputType = 1, fieldId = 42)
-        test.start(initial.copy(inputType = 1, fieldId = 42))
+        val moved = initial.copy(generation = 9L, windowId = 7, inputType = 1, fieldId = 42, imeAction = 4)
+        test.start(initial.copy(inputType = 1, fieldId = 42, imeAction = 4))
         assertTrue(test.target!!.sameEditor(moved))
         assertFalse(test.target!!.sameEditor(moved.copy(fieldId = 43)))
+        assertFalse(test.target!!.sameEditor(moved.copy(imeAction = 6)))
         assertFalse(test.target!!.sameEditor(moved.copy(app = "other")))
         test.retarget(moved)
         assertTrue(test.confirm(moved))

@@ -53,7 +53,7 @@ For the current release snapshot, debugging playbook (`TinyFlow:W` logs, exit-in
 ./gradlew :app:testDebugUnitTest :app:lintDebug
 ```
 
-47 JVM tests cover editor eligibility, single-use/retargeting sessions, gesture state machine, edge snapping & free placement, Unicode & paragraph replacement, live partial previews, end-of-turn event handling, filler removal, smart spacing, terminal-mode cleanup, spoken commands and replacement rules, shake detection, language catalog integrity, bundled asset hashes, model checksum verification, and a manifest privacy test that fails if `INTERNET` is ever declared.
+49 JVM tests cover editor eligibility, single-use/retargeting sessions, gesture state machine, edge snapping & free placement, Unicode & paragraph replacement, live partial previews, end-of-turn event handling, filler removal, smart spacing, terminal-mode cleanup, spoken commands and replacement rules, shake detection, language catalog integrity, bundled asset hashes, model checksum verification, and a manifest privacy test that fails if `INTERNET` is ever declared.
 
 ### On-Device Instrumentation Tests (ARM64 Android 13+)
 

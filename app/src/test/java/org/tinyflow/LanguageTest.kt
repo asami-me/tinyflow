@@ -25,4 +25,20 @@ class LanguageTest {
         assertEquals(12, Language.entries.count { it.matches("Arabic") })
         assertFalse(Language.EN.matches("Hindi"))
     }
+
+    @Test fun lidKeysCollapseDialectsExceptKurdishAndScopeFillersToEnAr() {
+        assertEquals(Language.AR.lidKey, Language.AR_EG.lidKey)
+        assertNotEquals(Language.EN.lidKey, Language.AR_EG.lidKey)
+        assertNotEquals(Language.KU_KURMANJI.lidKey, Language.KU_SORANI.lidKey)
+        assertEquals("EN", Language.EN.badge)
+        assertEquals("AR", Language.AR_EG.badge)
+        assertEquals("KU-K", Language.KU_KURMANJI.badge)
+        assertEquals("KU-S", Language.KU_SORANI.badge)
+        assertTrue(Language.EN.supportsFillerRemoval)
+        assertTrue(Language.AR.supportsFillerRemoval)
+        assertTrue(Language.AR_EG.supportsFillerRemoval)
+        assertFalse(Language.DE.supportsFillerRemoval)
+        assertFalse(Language.PT.supportsFillerRemoval)
+        assertFalse(Language.FR.supportsFillerRemoval)
+    }
 }

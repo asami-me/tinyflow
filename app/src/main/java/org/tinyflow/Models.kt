@@ -97,10 +97,14 @@ internal object Models {
         return if (pack(context, fallback).ready) listOf(fallback) else emptyList()
     }
 
+    /** True when at least two acoustically distinct ready languages are configured for TinyLID. */
+    fun canAuto(context: Context): Boolean =
+        autoSet(context).map { it.lidKey }.distinct().size >= 2
+
     fun setAuto(context: Context, on: Boolean) {
         val prefs = prefs(context)
         val readyAuto = autoSet(context)
-        val effective = on && readyAuto.size >= 2
+        val effective = on && readyAuto.map { it.lidKey }.distinct().size >= 2
         if (effective) {
             val currentLanguage = selected(context)
             if (!pack(context, currentLanguage).ready) {
@@ -119,11 +123,13 @@ internal object Models {
         val prefs = prefs(context)
         val set = (prefs.getStringSet("auto_languages", emptySet()) ?: emptySet()).toMutableSet()
         if (on) set.add(language.code) else set.remove(language.code)
-        if (set.size < 2 && isAuto(context)) {
-            prefs.edit { putBoolean("auto", false) }
-            currentAuto.value = false
+        val distinct = Language.entries.filter { it.code in set && pack(context, it).ready }
+            .map { it.lidKey }.distinct().size
+        prefs.edit {
+            putStringSet("auto_languages", set)
+            if (distinct < 2 && isAuto(context)) putBoolean("auto", false)
         }
-        prefs.edit { putStringSet("auto_languages", set) }
+        if (distinct < 2) currentAuto.value = false
         changes.value++
     }
 
@@ -174,18 +180,20 @@ internal object Models {
         val set = (prefs.getStringSet("auto_languages", emptySet()) ?: emptySet())
             .filter { code -> Language.entries.firstOrNull { it.code == code }?.let { pack(app, it).ready } == true }
             .toSet()
+        val readyLangs = set.mapNotNull { code ->
+            Language.entries.firstOrNull { it.code == code && pack(app, it).ready }
+        }
+        val canStayAuto = readyLangs.map { it.lidKey }.distinct().size >= 2
         var selected = selected(app)
         if (!pack(app, selected).ready) {
-            selected = set.mapNotNull { code ->
-                Language.entries.firstOrNull { it.code == code && pack(app, it).ready }
-            }.firstOrNull()
+            selected = readyLangs.firstOrNull()
                 ?: Language.entries.firstOrNull { pack(app, it).ready }
                 ?: selected
         }
         prefs.edit {
             putStringSet("auto_languages", set)
             putString("language", selected.code)
-            if (set.size < 2) putBoolean("auto", false)
+            if (!canStayAuto) putBoolean("auto", false)
         }
         EngineGuard.reset(app)
         current.value = selected

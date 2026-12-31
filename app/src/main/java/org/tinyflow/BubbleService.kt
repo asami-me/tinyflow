@@ -115,6 +115,7 @@ class BubbleService : AccessibilityService() {
     private var sessionWidth = 0
     private var sessionHeight = 0
     private var rebindUntil = 0L
+    private var allowSameWindowRebind = false
     private var targetLostAt = 0L
     private var pressedEditor: Target? = null
     private var bubble: FloatingBubble? = null
@@ -196,7 +197,7 @@ class BubbleService : AccessibilityService() {
 
     private fun editorChanged(restarting: Boolean = false) {
         generation++
-        bubble?.resetTouch()
+        if (!(session.active && restarting && bubble?.holding == true)) bubble?.resetTouch()
         if (session.active) {
             Log.w("TinyFlow", "editorChanged active restarting=$restarting reconfig=$reconfiguring")
             // Fold/unfold or an IME restart bumps generation/window id. Keep the session alive
@@ -205,12 +206,14 @@ class BubbleService : AccessibilityService() {
             if (reconfiguring) {
                 // configSettle is already armed by enterReconfig().
             } else if (restarting) {
+                allowSameWindowRebind = true
                 val deadline = SystemClock.elapsedRealtime() + REBIND_GRACE_MS
                 if (deadline > rebindUntil) rebindUntil = deadline
                 main.removeCallbacks(editorSettle)
                 main.removeCallbacks(rebindCheck)
                 main.postDelayed(rebindCheck, REBIND_GRACE_MS)
             } else {
+                allowSameWindowRebind = false
                 main.removeCallbacks(editorSettle)
                 main.postDelayed(editorSettle, EDITOR_GRACE_MS)
             }
@@ -225,7 +228,8 @@ class BubbleService : AccessibilityService() {
         super.onServiceConnected()
         if (bubble != null) return
         sounds = InteractionSounds(this)
-        bubble = FloatingBubble(this, ::beginDictation, ::finishDictation, ::prime, ::discardPrime, ::snooze) {
+        bubble = FloatingBubble(this, ::beginDictation, ::finishDictation, ::prime, ::discardPrime,
+            ::snooze, ::switchLanguage) {
             if (session.active) {
                 cancelDictation()
                 sounds?.play(Cue.CANCEL)
@@ -242,6 +246,7 @@ class BubbleService : AccessibilityService() {
         scope.launch {
             MicService.running.collect { mic ->
                 if (mic == null) {
+                    lockedAt = 0L
                     main.removeCallbacks(lockOff)
                     resumeBubble()
                     hide()
@@ -276,8 +281,7 @@ class BubbleService : AccessibilityService() {
         val editor = method.currentInputEditorInfo ?: return null
         if (!method.currentInputStarted || method.currentInputConnection == null ||
             !isEligible(editor.inputType)) return null
-        if (getSystemService(KeyguardManager::class.java).isKeyguardLocked ||
-            !getSystemService(android.os.PowerManager::class.java).isInteractive) return null
+        if (keyguard.isKeyguardLocked || !power.isInteractive) return null
         val visible = windows
         val app = visible.firstOrNull { it.type == AccessibilityWindowInfo.TYPE_APPLICATION && it.isFocused }
             ?: return null
@@ -286,7 +290,8 @@ class BubbleService : AccessibilityService() {
         ime.getBoundsInScreen(keyboard)
         if (keyboard.isEmpty) return null
         return Target(generation, app.id, editor.packageName ?: return null,
-            editor.inputType, editor.fieldId, app.displayId)
+            editor.inputType, editor.fieldId, app.displayId,
+            editor.imeOptions and EditorInfo.IME_MASK_ACTION)
     }
 
     private var openingTop = -1
@@ -302,12 +307,15 @@ class BubbleService : AccessibilityService() {
             main.postDelayed(rebindCheck, 200L)
             return@Runnable
         }
+        val wasSameWindow = allowSameWindowRebind
         rebindUntil = 0L
+        allowSameWindowRebind = false
         if (session.active && pendingEditorChange && !reconfiguring) {
             val current = target()
             val original = session.target
-            if (current != null && original != null && original.sameEditor(current)) {
-                finishRebind(current)
+            if (current != null && original != null && original.sameEditor(current) &&
+                (wasSameWindow || original.windowId != current.windowId || original.displayId != current.displayId)) {
+                finishRebind(current, keepReconfigGrace = false)
                 update()
             } else {
                 clearInserted()
@@ -379,7 +387,15 @@ class BubbleService : AccessibilityService() {
 
     private fun settling(): Boolean = reconfiguring || pendingEditorChange || rebindGrace()
 
-    private fun canRetarget(): Boolean = reconfiguring || rebindGrace()
+    private fun canRetarget(original: Target?, current: Target?): Boolean {
+        if (original == null || current == null || !original.sameEditor(current)) return false
+        if (reconfiguring) return true
+        if (!rebindGrace()) return false
+        // Same-window non-restarting field changes (e.g. Compose/WebView fields with fieldId == 0)
+        // must fail closed rather than retargeting to a sibling field during post-fold grace.
+        return allowSameWindowRebind || original.windowId != current.windowId ||
+            original.displayId != current.displayId
+    }
 
     private fun displayChanged(): Boolean {
         val b = windowsManager.currentWindowMetrics.bounds
@@ -397,6 +413,7 @@ class BubbleService : AccessibilityService() {
         clearTargetLoss()
         reconfiguring = true
         pendingEditorChange = false
+        allowSameWindowRebind = false
         main.removeCallbacks(editorSettle)
         main.removeCallbacks(configSettle)
         main.removeCallbacks(retry)
@@ -428,18 +445,23 @@ class BubbleService : AccessibilityService() {
         } else schedule()
     }
 
-    private fun finishRebind(current: Target) {
+    private fun finishRebind(current: Target, keepReconfigGrace: Boolean = reconfiguring) {
         session.retarget(current)
         rememberDisplay()
         clearTargetLoss()
         reconfiguring = false
         pendingEditorChange = false
-        rebindUntil = SystemClock.elapsedRealtime() + REBIND_GRACE_MS
+        allowSameWindowRebind = false
         main.removeCallbacks(configSettle)
         main.removeCallbacks(editorSettle)
         main.removeCallbacks(retry)
         main.removeCallbacks(rebindCheck)
-        main.postDelayed(rebindCheck, REBIND_GRACE_MS)
+        if (keepReconfigGrace) {
+            rebindUntil = SystemClock.elapsedRealtime() + REBIND_GRACE_MS
+            main.postDelayed(rebindCheck, REBIND_GRACE_MS)
+        } else {
+            rebindUntil = 0L
+        }
     }
 
     private fun update() {
@@ -484,8 +506,8 @@ class BubbleService : AccessibilityService() {
             if (original != current) {
                 val movedDisplay = original != null && original.sameEditor(current) &&
                     (original.displayId != current.displayId || displayChanged())
-                if (movedDisplay && !canRetarget()) enterReconfig()
-                if (canRetarget() && original != null && original.sameEditor(current)) {
+                if (movedDisplay && !reconfiguring) enterReconfig()
+                if (canRetarget(original, current)) {
                     finishRebind(current)
                 } else if (processing) {
                     // A transcript is being finalized; let attemptInsert resolve the target and
@@ -533,6 +555,7 @@ class BubbleService : AccessibilityService() {
         reconfiguring = false
         pendingEditorChange = false
         rebindUntil = 0L
+        allowSameWindowRebind = false
         main.removeCallbacks(configSettle)
         main.removeCallbacks(editorSettle)
         main.removeCallbacks(retry)
@@ -550,9 +573,16 @@ class BubbleService : AccessibilityService() {
         sounds?.play(Cue.START)
         main.postDelayed(timeout, 5 * 60_000L)
         mic.dictate({ bubble?.level(it) }, ::insert, ::cancelDictation,
-            { text, committed -> bubble?.caption(text, committed) }) {
-            if (VoicePrefs.autoFinish(this) && bubble?.holding != true) finishDictation()
-        }
+            { text, committed -> bubble?.caption(text, committed) },
+            onEou = {
+                if (VoicePrefs.autoFinish(this) && bubble?.holding != true) finishDictation()
+            },
+            onLanguage = { badge, switchable -> bubble?.language(badge, switchable) })
+    }
+
+    private fun switchLanguage() {
+        if (!session.active || processing) return
+        MicService.running.value?.switchLanguage()
     }
 
     private fun finishDictation() {
@@ -581,15 +611,15 @@ class BubbleService : AccessibilityService() {
         lastChunk = value.length
     }
 
-    private fun fillersEnabled(): Boolean {
+    private fun fillersEnabled(detectedCode: String? = null): Boolean {
         if (!VoicePrefs.fillers(this)) return false
+        if (!detectedCode.isNullOrBlank()) {
+            val base = detectedCode.substringBefore('-').substringBefore('_').lowercase()
+            return base == "en" || base == "ar"
+        }
         val languages = if (Models.isAuto(this)) Models.autoLanguages(this) else listOf(Models.selected(this))
         // Filler tokens are English/Arabic hesitation sounds; do not apply them to other language packs.
-        return languages.any { lang ->
-            val code = lang.code.lowercase()
-            code == "en" || code.startsWith("en-") || code.startsWith("en_") ||
-                code == "ar" || code.startsWith("ar-") || code.startsWith("ar_")
-        }
+        return languages.any { it.supportsFillerRemoval }
     }
 
     private fun insert(text: String) {
@@ -606,13 +636,14 @@ class BubbleService : AccessibilityService() {
     private val insertRetry: Runnable = Runnable { attemptInsert() }
 
     private fun rejectInsert(text: String, info: EditorInfo?, reason: String) {
+        val detectedCode = MicService.running.value?.lastLanguageCode
         pendingInsert = null
         insertUntil = 0L
         main.removeCallbacks(insertRetry)
         cancelDictation()
         val terminal = isTerminalLike(info?.inputType ?: 0)
         val action = Utterance.process(text, VoicePrefs.commands(this), VoicePrefs.rules(this), terminal,
-            fillersEnabled())
+            fillersEnabled(detectedCode))
         if (action is VoiceAction.Text) {
             recent.value = action.value
             expiry.removeCallbacks(forget)
@@ -643,12 +674,11 @@ class BubbleService : AccessibilityService() {
         val original = session.target
         val info = inputMethod?.currentInputEditorInfo
         val connection = inputMethod?.currentInputConnection
-        val sameEditor = current != null && original != null && original.sameEditor(current)
         val matches = current != null && original != null &&
-            (current == original || (sameEditor && canRetarget()))
+            (current == original || canRetarget(original, current))
         if (!matches) {
-            val definite = current != null && !sameEditor
-            deferOrRejectInsert(text, info, if (definite) "editor changed" else "target missing",
+            val definite = current != null && !reconfiguring
+            deferOrRejectInsert(text, info, if (current != null) "editor changed" else "target missing",
                 definite)
             return
         }
@@ -656,6 +686,7 @@ class BubbleService : AccessibilityService() {
             deferOrRejectInsert(text, info, "no input connection", false)
             return
         }
+        val detectedCode = MicService.running.value?.lastLanguageCode
         pendingInsert = null
         insertUntil = 0L
         main.removeCallbacks(insertRetry)
@@ -667,7 +698,7 @@ class BubbleService : AccessibilityService() {
         cancelDictation()
         val terminal = isTerminalLike(info?.inputType ?: 0)
         val action = Utterance.process(text, VoicePrefs.commands(this), VoicePrefs.rules(this), terminal,
-            fillersEnabled())
+            fillersEnabled(detectedCode))
         if (action is VoiceAction.Text) {
             recent.value = action.value
             expiry.removeCallbacks(forget)
@@ -781,10 +812,11 @@ class BubbleService : AccessibilityService() {
         main.removeCallbacks(insertRetry)
         pendingInsert = null
         insertUntil = 0L
-        if (pendingEditorChange && !canRetarget()) clearInserted()
+        if (pendingEditorChange && !reconfiguring && !rebindGrace()) clearInserted()
         reconfiguring = false
         pendingEditorChange = false
         rebindUntil = 0L
+        allowSameWindowRebind = false
         targetLostAt = 0L
         session.cancel()
         processing = false

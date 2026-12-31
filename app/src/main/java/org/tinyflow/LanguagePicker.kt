@@ -33,7 +33,7 @@ internal fun LanguagePicker(selected: Language, auto: Boolean, dismiss: () -> Un
     val matches = remember(query) { Language.entries.filter { it.matches(query) } }
     val autoSet = remember(changes) { Models.autoSet(context) }
     val autoLangs = remember(changes) { Models.autoLanguages(context) }
-    val canAuto = autoSet.size >= 2
+    val canAuto = remember(changes) { Models.canAuto(context) }
     val list = rememberLazyListState()
     LaunchedEffect(query) { list.scrollToItem(0) }
     Dialog(onDismissRequest = dismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
@@ -76,7 +76,7 @@ internal fun LanguagePicker(selected: Language, auto: Boolean, dismiss: () -> Un
                                         Text("Auto-detect language", style = MaterialTheme.typography.bodyLarge)
                                         Text(
                                             if (autoLangs.isEmpty()) "Add at least 2 ready languages below first"
-                                            else if (!canAuto) "Add one more ready language below to enable"
+                                            else if (!canAuto) "Add another distinct language below to enable"
                                             else autoLangs.joinToString(" · ") { it.label },
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant)

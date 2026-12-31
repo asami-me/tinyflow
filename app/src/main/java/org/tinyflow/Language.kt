@@ -145,6 +145,25 @@ internal enum class Language(val code: String, val label: String, pack: String) 
         locale.getDisplayLanguage(locale)
     }
 
+    /** Acoustic identity used by TinyLID; Kurdish variants are distinct, other subtags share one base class. */
+    val lidKey: String get() = when (this) {
+        KU_KURMANJI, KU_SORANI -> code.lowercase()
+        else -> code.substringBefore('-').substringBefore('_').lowercase()
+    }
+
+    /** Compact badge shown on the live caption when Auto-detect picks a language. */
+    val badge: String get() = when (this) {
+        KU_KURMANJI -> "KU-K"
+        KU_SORANI -> "KU-S"
+        else -> code.substringBefore('-').substringBefore('_').uppercase()
+    }
+
+    /** Conservative hesitation filler list targets English and Arabic only. */
+    val supportsFillerRemoval: Boolean get() {
+        val base = code.substringBefore('-').substringBefore('_').lowercase()
+        return base == "en" || base == "ar"
+    }
+
     fun matches(query: String): Boolean {
         val q = query.trim()
         return label.contains(q, true) || code.equals(q, true) || nativeName.contains(q, true)

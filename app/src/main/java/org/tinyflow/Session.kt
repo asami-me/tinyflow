@@ -6,10 +6,12 @@ import kotlin.math.roundToInt
 
 /** A new editor session invalidates the previous one, even within the same app. */
 data class Target(val generation: Long, val windowId: Int, val app: String,
-                  val inputType: Int = 0, val fieldId: Int = 0, val displayId: Int = 0) {
+                  val inputType: Int = 0, val fieldId: Int = 0, val displayId: Int = 0,
+                  val imeAction: Int = 0) {
     /** Same logical field across a fold/rotation/IME restart (window and generation may change). */
     fun sameEditor(other: Target): Boolean =
-        app == other.app && inputType == other.inputType && fieldId == other.fieldId
+        app == other.app && inputType == other.inputType &&
+            fieldId == other.fieldId && imeAction == other.imeAction
 }
 
 /** Fields that ask the IME for raw input (terminals, code editors) get command-friendly text. */

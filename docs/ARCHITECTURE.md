@@ -54,20 +54,26 @@ BubbleService (AccessibilityService)
    `inputMethod.currentInputStarted`, a non-null input connection, eligible `inputType`,
    unlocked/interactive screen, a focused application window, and a visible non-empty IME window.
    The returned `Target` contains `generation`, `windowId`, `app`, `inputType`, `fieldId`,
-   `displayId`.
+   `displayId`, `imeAction`.
 3. **`FloatingBubble`** is a `TYPE_ACCESSIBILITY_OVERLAY` with a compact idle button and an
-   expanded recording pill (✕ / level meter / ✓). A separate non-touchable caption overlay shows
-   the newest ~2 lines of live text (committed ink + in-progress accent). `BubbleGesture` turns a
-   press into tap, hold (170 ms), or drag; prime audio starts on press so hold-to-talk is fast.
-4. **`MicService`** captures 20 ms frames (800 samples at 16 kHz) into an `ArrayBlockingQueue`
-   (capacity 200). Its single inference thread chooses the language (fixed or TinyLID), loads the
-   decoder through `EngineGuard`, runs `Decoder.transcribe`, throttles live partial updates to
-   ~80 ms, handles optional auto-finish from transcript activity, and posts the final result.
+   expanded recording pill (✕ / level meter / ✓). A separate caption overlay (`214 dp` on
+   phones/cover screens, `320 dp` on unfolded/landscape displays ≥520 dp wide) shows the newest
+   ~2 lines of live text (committed ink + in-progress accent) plus, in Auto-detect mode, a detected
+   language badge (`EN ⇄` / `AR ⇄`) that can be tapped while hands-free to flip languages and
+   re-decode the current utterance. `BubbleGesture` turns a press into tap, hold (170 ms), or drag;
+   prime audio starts on press so hold-to-talk is fast.
+4. **`MicService`** captures 40 ms frames (640 samples at 16 kHz, matching TinyASR's native `FR`)
+   into an `ArrayBlockingQueue` (capacity 250 = 10 s). Its single inference thread chooses the
+   language (fixed or TinyLID), caches up to 2 loaded `Decoder` packs (LRU) in Auto-detect on
+   devices with ≥6 GB RAM (trimmed on `onTrimMemory` / `onLowMemory` and closed after 5-min idle),
+   runs `Decoder.transcribe`, throttles live partial updates to ~80 ms (flushing commits
+   immediately), handles optional auto-finish from transcript activity, and posts the final result.
 5. **`TinyAsr.kt` / `tinyflow.c`** wrap the C API. The Android build compiles the pinned TinyASR
    Rust crate (`c2e03f26442ab2e4b9e14c3919a85eede2f86d84`) with `--features c-api` for
    `aarch64-linux-android`, links `tinyflow.c` into `libtinyflow.so`, pins the inference thread to
-   the phone's fastest core cluster (capacity ≥90% of max), and sets TinyASR worker threads to
-   that big-core count capped at 4 (fallback 2). The library is linked with 16 KB page alignment.
+   the phone's fastest core cluster (capacity ≥90% of max), and shares one refcounted C11/pthread
+   worker pool across cached TinyASR models and TinyLID via `parallel_for` (capped at 4 threads,
+   fallback 2). The library is linked with 16 KB page alignment.
 6. **`Transcript`** parses the JSON event array from each push/finish:
    - `commit`: append final words, clear partial.
    - `replace`: TinyPar full-context reflow replaces all committed words at finish.
@@ -92,8 +98,9 @@ BubbleService (AccessibilityService)
 ## Session, editor targeting and fold/unfold continuity
 
 `Session` (`Session.kt`) owns one single-use active `Target`. `Target.sameEditor(other)` compares
-`app + inputType + fieldId`, ignoring generation/window/display so a fold, rotation, or IME restart
-can rebind the same logical field. `Session.confirm` consumes the target exactly once.
+`app + inputType + fieldId + imeAction`, ignoring generation/window/display so a fold, rotation, or
+IME restart can rebind the same logical field while keeping sibling fields distinct. `Session.confirm`
+consumes the target exactly once.
 
 Relevant `BubbleService` state:
 
@@ -139,10 +146,14 @@ blindly. Unfolding outer → inner mid-dictation rebinds and inserts on the inne
   tail is copied into a bounded array (`LID_MAX_SAMPLES = 480000`) before calling the JNI.
   Auto-language selection requires `Models.autoSet` + `Models.setAuto` (effective only with ≥2
   ready packs); `Models.autoLanguages` falls back to the selected ready pack.
-- **Engine loading:** `MicService.engineFor` loads `Decoder(Pack)` for the chosen language pack
-  and tracks the loaded pack path. `EngineGuard` writes an active-load marker; a process death
-  during load promotes that model to the blocked set. `Reset speech engine` in
+- **Engine loading:** `MicService.engineFor` keeps an LRU cache of loaded `Decoder(Pack)` instances
+  (up to 2 packs in Auto-detect on ≥6 GB RAM devices, 1 otherwise; trimmed on `onTrimMemory` /
+  `onLowMemory` and closed after 5-min idle). `EngineGuard` writes an active-load marker; a process
+  death during load promotes that model to the blocked set. `Reset speech engine` in
   Change → Packs calls `dictationController.unloadModels()` and clears both markers.
+- **Language flip mid-dictation:** In Auto-detect hands-free mode, `MicService` retains up to 60 s
+  of the current utterance's PCM in memory so tapping the caption language badge (`EN ⇄` / `AR ⇄`)
+  cancels the active session and seamlessly re-decodes the same audio on the next candidate pack.
 - **Streaming output:** `Decoder.transcribe` loops frames, calls `push`, parses events, invokes
   `onPartial(preview, committedLength)` when changed, and at end-of-stream calls `finish` then
   returns final text. Cancellation is checked between chunks.
@@ -159,7 +170,7 @@ blindly. Unfolding outer → inner mid-dictation rebinds and inserts on the inne
 
 `Language.kt` defines all supported TinyASR language entries and maps each to one of the shared
 pack files (for example `en`, `ru`, `uk` → `en-ru-uk.tzf`; Arabic variants → `ar.tzf`). It pins
-each pack's uncompressed size and SHA-256.
+each pack's compressed `.gz` size and SHA-256.
 
 `Models.kt` holds:
 
@@ -209,9 +220,10 @@ each pack's uncompressed size and SHA-256.
 
 JNI methods exposed by `TinyAsr` (`libtinyflow.so`):
 
-- `load(asr, vad, para) → handle`: `tinyasr_load_file` + `tinyasr_set_para_file`; sets thread count
-  from big-core pinning.
-- `start(model, language) → session`: `tinyasr_session_new(..., beam=4, low_cpu=0)`.
+- `load(asr, vad, para) → handle`: `tinyasr_load_file` + `tinyasr_set_para_file`; attaches the
+  shared big-core worker pool via `tinyasr_set_parallel_for` (or 1 thread on single-big-core SoCs).
+- `start(model, language, lowCpu) → session`: `tinyasr_session_new(..., beam=4, low_cpu=lowCpu)`
+  (default `lowCpu=true`: greedy live refreshes at 0.64 s, full `beam=4` on sentence-end and finish).
 - `push(session, ShortArray, n) → ByteArray`: converts PCM16 to float `[-1,1]`, max 1600 samples,
   returns TinyASR JSON events.
 - `finish(session) → ByteArray`, `end(session)`, `unload(model)`.
@@ -230,7 +242,7 @@ JNI methods exposed by `TinyAsr` (`libtinyflow.so`):
   `app/build.gradle.kts`.
 - `compileTinyAsr` Gradle task sparse-checks out the pinned TinyASR source into ignored
   `build/tinyasr/`, builds `libtinyasr.a`, and links `libtinyflow.so` with NDK Clang.
-- JVM tests (47 at v0.17.2) in `app/src/test/java/org/tinyflow/`:
+- JVM tests (49 at v0.17.3) in `app/src/test/java/org/tinyflow/`:
   `SessionTest`, `UtteranceTest`, `TranscriptTest`, `BubbleGestureTest`, `ShakeDetectorTest`,
   `LanguageTest`, `ManifestPrivacyTest` (zero-INTERNET manifest, bundled asset hashes, model
   checksums).

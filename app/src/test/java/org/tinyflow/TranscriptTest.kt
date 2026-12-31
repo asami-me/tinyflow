@@ -48,6 +48,16 @@ class TranscriptTest {
         assertEquals("你好世界", text.preview())
     }
 
+    @Test fun commitMatchingPartialTextStillAdvancesCommittedLength() {
+        val text = Transcript()
+        text.accept("""[{"type":"partial","open":[{"text":"Hello"}],"tail":[{"text":"world."}]}]""")
+        assertEquals("Hello world.", text.preview())
+        assertEquals(0, text.committedLength())
+        text.accept("""[{"type":"commit","words":[{"text":"Hello"},{"text":"world."}]}]""")
+        assertEquals("Hello world.", text.preview())
+        assertEquals(12, text.committedLength())
+    }
+
     @Test fun finalWordsKeepJoinsAndUnicode() {
         val text = Transcript()
         text.accept("""[{"type":"commit","words":[{"text":"Hello"},{"text":",","join":true}]}]""")

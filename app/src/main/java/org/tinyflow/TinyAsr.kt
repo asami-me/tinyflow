@@ -7,7 +7,7 @@ import java.io.Closeable
 internal object TinyAsr {
     init { System.loadLibrary("tinyflow") }
     external fun load(asr: String, vad: String, para: String): Long
-    external fun start(model: Long, language: String): Long
+    external fun start(model: Long, language: String, lowCpu: Boolean): Long
     external fun push(session: Long, pcm: ShortArray, count: Int): ByteArray
     external fun finish(session: Long): ByteArray
     external fun end(session: Long)
@@ -109,23 +109,30 @@ internal class Decoder(private val pack: Pack) : Closeable {
     private var model = TinyAsr.load(pack.asr.path, pack.vad.path, pack.para.path)
 
     fun transcribe(next: () -> ShortArray?, cancelled: () -> Boolean, context: String = "",
-                   onPartial: (String, Int) -> Unit = { _, _ -> }, onEou: (Float) -> Unit = {}): String {
+                   onPartial: (String, Int) -> Unit = { _, _ -> }, onEou: (Float) -> Unit = {},
+                   language: Language = pack.language, lowCpu: Boolean = true): String {
         check(model != 0L)
-        val session = TinyAsr.start(model, pack.language.code)
+        if (cancelled()) return ""
+        val session = TinyAsr.start(model, language.code, lowCpu)
         if (context.isNotBlank()) TinyAsr.setContext(session, context.toByteArray(Charsets.UTF_8))
         try {
             val transcript = Transcript()
             var shown = ""
+            var shownCommitted = 0
             while (!cancelled()) {
                 val chunk = next() ?: break
                 val events = TinyAsr.push(session, chunk, chunk.size)
-                if (events.size > 2) transcript.accept(events.decodeToString())
-                val eou = transcript.takeEou()
-                if (eou > EOU_THRESHOLD) onEou(eou)
-                val preview = transcript.preview()
-                if (preview != shown) {
-                    shown = preview
-                    onPartial(preview, transcript.committedLength())
+                if (events.size > 2) {
+                    transcript.accept(events.decodeToString())
+                    val eou = transcript.takeEou()
+                    if (eou > EOU_THRESHOLD) onEou(eou)
+                    val preview = transcript.preview()
+                    val committed = transcript.committedLength()
+                    if (preview != shown || committed != shownCommitted) {
+                        shown = preview
+                        shownCommitted = committed
+                        onPartial(preview, committed)
+                    }
                 }
             }
             if (cancelled()) return ""

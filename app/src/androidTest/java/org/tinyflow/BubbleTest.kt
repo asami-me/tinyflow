@@ -41,7 +41,8 @@ class BubbleTest {
         val fixture = object : DictationController {
             var callback: ((String) -> Unit)? = null
             override fun dictate(level: (Float) -> Unit, result: (String) -> Unit, error: (String) -> Unit,
-                                 partial: (String, Int) -> Unit, onEou: () -> Unit) {
+                                 partial: (String, Int) -> Unit, onEou: () -> Unit,
+                                 onLanguage: (String, Boolean) -> Unit) {
                 callback = result
                 level(.6f)
             }

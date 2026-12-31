@@ -1,6 +1,6 @@
 # Project State, Debugging & Maintenance
 
-Last updated: **2026-12-31** (v0.17.2). This is the handoff document for returning to TinyFlow
+Last updated: **2026-12-31** (v0.17.3). This is the handoff document for returning to TinyFlow
 later to fix a bug or add an enhancement. For code internals, see
 [ARCHITECTURE.md](ARCHITECTURE.md); for build prerequisites, see [BUILDING.md](BUILDING.md).
 
@@ -9,16 +9,15 @@ later to fix a bug or add an enhancement. For code internals, see
 | Item | Value |
 | :--- | :--- |
 | Public repo | https://github.com/asami-me/tinyflow |
-| Release | https://github.com/asami-me/tinyflow/releases/tag/v0.17.2 |
-| Release tag / commit | `v0.17.2` at `144f30c9576d4ca535b602d5aa6c1a48f0323bc2` |
-| Version | `versionName = 0.17.2`, `versionCode = 19` |
-| APK asset | `app-release.apk` (10,469,535 bytes, ~10 MB) |
-| APK SHA-256 | `f0549719642b40aebcf8a7f9847572677bc309678ec6d551be636e07e273c500` |
+| Latest GitHub Release | https://github.com/asami-me/tinyflow/releases/tag/v0.17.2 (`v0.17.3` built & verified on `main`, ready to tag/publish) |
+| Version | `versionName = 0.17.3`, `versionCode = 20` |
+| APK asset | `app-release.apk` (10,490,471 bytes, ~10 MB) |
+| APK SHA-256 | `21e9c6704bbc036b7142bdeeae94cbe72fb14b7bb0bd33eb4951a850e4d34224` |
 | License | GPL-3.0-or-later, independent unofficial fork of `apowaf/TinyFlow` |
 | Signing | Own release keystore via untracked `keystore.properties` (different key from upstream; uninstall upstream first) |
 | Upstream contact | Courtesy issue `apowaf/TinyFlow#8` open; no upstream PRs yet |
 | Working tree | Clean on `main`, matching `origin/main` |
-| Tests / CI | 47 JVM tests; local `./scripts/ci.sh` green (tests, lint, androidTest compile, debug + release, signature, 16 KB alignment) |
+| Tests / CI | 49 JVM tests; local `./scripts/ci.sh` green (tests, lint, androidTest compile, debug + release, signature, 16 KB alignment) |
 
 Housekeeping: the older private repo `asami-me/tinyflow-preclean-private` still exists; delete it
 from GitHub Settings when convenient. Do not rewrite public history.
@@ -73,6 +72,49 @@ from GitHub Settings when convenient. Do not rewrite public history.
     preserve processed transcript in **Last dictation** (2 min) on reject, explicit toast/logs;
   - README update, version bump.
 - **Published release:** `v0.17.2` GitHub Release with signed APK and matching SHA-256.
+- **v0.17.3** (QA Round 2 fixes, shared pool, 2-pack LRU cache, live language flip & foldable polish):
+  - **Shared native worker pool & low-CPU streaming:** `tinyflow.c` shares one refcounted C11/pthread
+    worker pool across cached TinyASR models and TinyLID via `parallel_for` (eliminating per-model
+    thread pools); `TinyAsr.start` defaults `lowCpu = true` for lighter live previews while keeping
+    full `beam = 4` on sentence-end and finish; capture aligned to TinyASR's native 40 ms (`640`-sample)
+    frames (`capacity = 250` = 10 s).
+  - **2-pack LRU cache & live language flip:** `MicService` keeps up to 2 `Decoder` packs warm in
+    Auto-detect on ≥6 GB RAM devices (trimmed via `onTrimMemory` / `onLowMemory` and 5-min idle),
+    passes explicit per-session language when reusing shared packs, exposes a detected-language badge
+    (`EN ⇄` / `AR ⇄`) on the live caption, and retains up to 60 s of in-memory PCM in hands-free Auto
+    mode so tapping the badge flips to the next language and re-decodes the same utterance.
+  - **QA Round 2 correctness fixes:** fixed shared-pack decoder reuse language bug, restored
+    pre-speech 5 s rolling-window trim + per-interval frame RMS gate for TinyLID, gated Auto-detect
+    on ≥2 distinct language groups (`Models.canAuto` / `Language.lidKey`), scoped filler removal to
+    the detected language (`EN`/`AR`), added `imeAction` to `Target.sameEditor` and tightened
+    post-rebind retargeting + immediate reject in `attemptInsert`, preserved hold-to-talk layout
+    across `restarting = true`, fixed `onEou()` retry after hold→hands-free lock, fixed caption
+    `forceLayout()` height measurement on 1→2-line growth, and expanded live captions to `320 dp`
+    on wide/unfolded displays (`≥520 dp`).
+
+## Verification performed on v0.17.3
+
+Tested over USB on two Android 17 devices (a 16 GB phone and a 7-core 16 GB foldable;
+serials/network identifiers intentionally not recorded here or in the repo):
+
+- Upgrade from `0.17.2` preserved packs/settings; `BubbleService` and foreground `MicService`
+  reconnected automatically; reported `0.17.3` / code 20.
+- **Shared native pool & big-core affinity:** `ps -T` confirmed **exactly 1** `tinyflow-asr` worker
+  thread pinned on the 2-core prime cluster on both devices (including the 7-core foldable topology)
+  across English, Arabic, and mid-utterance flips.
+- **2-pack LRU cache & live language flip:** with English + Arabic packs and TinyLID all resident,
+  total PSS was ~199–289 MB (~1.5–1.8% of RAM); tapping `EN ⇄` → `AR ⇄` → `EN ⇄` re-decoded the
+  same utterance cleanly with <0.6 s cache-hit re-decode; speaking Arabic auto-detected `AR ⇄`
+  instantly from cache; hold-to-talk kept the caption non-touchable (`EN` without `⇄`).
+- **Foldable (outer + inner displays):** outer cover screen kept compact `214 dp` captions;
+  unfolding mid-dictation seamlessly moved the active recording bar + `EN ⇄` caption to the inner
+  display and inserted cleanly (~359 ms finalization); inner display expanded captions cleanly to
+  `320 dp` with unclipped 2-line height (`150 px` after `forceLayout()` fix); folding closed
+  cancelled fail-closed; Flex (`HALF_OPENED`) keyboard dismissal preserved the transcript safely
+  in **Last dictation**.
+- **Stability:** `logcat -b crash` showed zero fatal entries; `dumpsys activity exit-info
+  org.tinyflow` showed only `PACKAGE UPDATED` exits (no crash/ANR/kill). Both devices cleaned back
+  to Main tab with empty draft.
 
 ## Verification performed on v0.17.2
 
@@ -108,9 +150,16 @@ intentionally not recorded here or in the repo):
   terminal cleanup/real-Enter treatment.
 - **Fold-closed with focus loss** cancels safely (toast); this is fail-closed by design, not a
   dropped-text bug. Unfold outer→inner mid-dictation is the continuity path verified.
-- **Auto-detect** needs at least two ready packs and a language pack covering each candidate;
-  auto mode silently falls back to a single selected ready pack otherwise. TinyLID runs after
-  1.5 s of captured audio; very short first utterances can be too early to detect confidently.
+- **Auto-detect** needs at least two ready distinct language groups (for example English + Arabic,
+  or distinct languages sharing a pack); dialects of the same language (e.g. Arabic variants)
+  cannot be distinguished by TinyLID. TinyLID runs after ~1.5 s of captured speech; while
+  hands-free, tapping the live caption badge (`EN ⇄` / `AR ⇄`) flips to the next candidate and
+  re-decodes up to 60 s of the current utterance.
+- **Jetpack Compose sibling fields:** switching focus between two identical-type Compose text
+  fields inside the same `AndroidComposeView` emits `onStartInput(..., restarting = true)` with
+  identical `(app, inputType, fieldId = 0, imeAction = 0)`. Because TinyFlow never reads node
+  trees and `restarting = true` rebind is needed for transient OEM/IME restarts, that specific
+  intra-Compose switch is indistinguishable from an IME restart by Android's `EditorInfo` alone.
 - **Filler removal** is English/Arabic-only and deliberately conservative. Other language packs
   skip it; ambiguous Arabic discourse words are untouched.
 - **Password/secure/non-text fields** are skipped. Chrome omnibox aside, some custom editors
