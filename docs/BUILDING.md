@@ -19,7 +19,7 @@ cargo install cargo-ndk --version 4.1.2 --locked
 ./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug :app:assembleRelease
 ```
 
-- The **release** build enables R8 minification and resource shrinking, producing a small (~6.5 MB) APK at `app/build/outputs/apk/release/app-release.apk`.
+- The **release** build enables R8 minification and resource shrinking, producing a small (~10 MB) APK at `app/build/outputs/apk/release/app-release.apk`.
 - Signing is read from untracked `keystore.properties` in the repository root (see `.gitignore`):
   ```properties
   storeFile=/absolute/path/to/release.jks
@@ -45,13 +45,15 @@ The Gradle task `compileTinyAsr` (invoked before `preBuild`) sparse-checks out t
 
 ## Verification & Tests
 
+For the current release snapshot, debugging playbook (`TinyFlow:W` logs, exit-info checks) and release checklist, see [STATE.md](STATE.md).
+
 ### JVM Unit Tests
 
 ```bash
 ./gradlew :app:testDebugUnitTest :app:lintDebug
 ```
 
-Covers editor eligibility, single-use sessions, gesture state machine, edge snapping & free placement, Unicode & paragraph replacement, live partial previews, end-of-turn event handling, filler removal, smart spacing, terminal-mode cleanup, spoken commands and replacement rules, shake detection, language catalog integrity, bundled asset hashes, model checksum verification, and a manifest privacy test that fails if `INTERNET` is ever declared.
+47 JVM tests cover editor eligibility, single-use/retargeting sessions, gesture state machine, edge snapping & free placement, Unicode & paragraph replacement, live partial previews, end-of-turn event handling, filler removal, smart spacing, terminal-mode cleanup, spoken commands and replacement rules, shake detection, language catalog integrity, bundled asset hashes, model checksum verification, and a manifest privacy test that fails if `INTERNET` is ever declared.
 
 ### On-Device Instrumentation Tests (ARM64 Android 13+)
 
@@ -72,6 +74,8 @@ adb uninstall org.tinyflow.test
 - `BubbleTest` is an optional end-to-end test that requires an unlocked device, visible software keyboard, and an active TinyFlow accessibility service binding.
 
 ## Architecture Overview
+
+See [ARCHITECTURE.md](ARCHITECTURE.md) for the full data flow, state machines, constants and extension points. Quick file map:
 
 | Area | Files |
 | :--- | :--- |

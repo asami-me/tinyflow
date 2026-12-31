@@ -8,6 +8,8 @@ Free, open-source, **100% offline voice dictation for Android** that floats abov
 
 Original TinyFlow by [@apowaf](https://github.com/apowaf) and contributors. Useful changes from this fork are offered back upstream as focused issues/PRs; the upstream project remains the canonical TinyFlow.
 
+**Docs:** [Architecture](docs/ARCHITECTURE.md) · [Project state, debugging & release checklist](docs/STATE.md) · [Building](docs/BUILDING.md)
+
 - **No keyboard replacement** — keep Gboard, SwiftKey, HeliBoard, anything.
 - **No `INTERNET` permission** — provably offline, enforced by a unit test on the manifest.
 - **No account, no telemetry, no cloud** — audio stays in memory and is discarded immediately after decoding.
@@ -40,7 +42,7 @@ Inspired by ideas from [Lysan](https://github.com/jimskin03/lysan) / Kõnele (ze
 
 ## Install on an arm64 Android 13+ phone
 
-1. **Install** `app-release.apk` from the build artifacts (or CI). Release APKs from this fork are signed with a different key than upstream TinyFlow, so uninstall the upstream app first before installing this build.
+1. **Install** `app-release.apk` from the [Releases page](https://github.com/asami-me/tinyflow/releases) (or build locally with `./scripts/ci.sh`). Release APKs from this fork are signed with a different key than upstream TinyFlow, so uninstall the upstream app first before installing this build.
 2. **Download a language pack** in the browser: on Main tap **Change**, pick a language (English uses `en-ru-uk.tzf.gz`, ~32 MiB), tap **Open pack link**, save the `.gz` file from Hugging Face.
 3. **Import it**: return to TinyFlow and tap **Import file**, choose the downloaded `.tzf.gz` from Downloads. TinyFlow checks size and SHA-256, unpacks to private storage and selects the language. Add more packs the same way, then use **Change → Auto-detect** to detect between them (e.g. English and Arabic (Egypt)); **Change → Packs** can verify or delete installed packs.
 4. **Permissions**: allow microphone, then enable **TinyFlow** in Accessibility. On Android 13+ sideloaded APKs: **App info → ⋮ → Allow restricted settings** first if the toggle is greyed out.
